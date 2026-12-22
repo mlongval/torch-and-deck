@@ -4,7 +4,7 @@
 export CC65 ?= $(HOME)/opt/cc65/bin
 export C1541 ?= $(HOME)/opt/vicii-kawari/bin/c1541
 CL65 = $(CC65)/cl65
-VERSION = 1.0
+VERSION = 1.0.1
 PY ?= python3
 SRC = src/main.c src/engine.c src/hw.s src/art.s build/tables.c build/cold.s
 CFG = src/torch.cfg

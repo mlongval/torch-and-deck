@@ -6,14 +6,19 @@ rules of *Scoundrel*, the single player card game by
 **Zach Gage and Kurt Bieg** (2011), with a painted picture
 for every card.
 
+## Download for the C64
+
+- **[Download the cartridge, torchdeck.crt](https://github.com/mlongval/torch-and-deck/releases/latest/download/torchdeck.crt)**:
+  the whole game in one file. This is all most people need.
+- [All versions in one zip](https://github.com/mlongval/torch-and-deck/releases/latest):
+  cartridge, disks and REU image, with instructions. Take
+  the file named `torch-and-deck-c64-...zip`.
+
 ## Play it on a C64
 
-Get the latest files from
-[Releases](https://github.com/mlongval/torch-and-deck/releases).
-
-The easiest is `torchdeck.crt`, a 512K Magic Desk
-cartridge: run it from the C64 Ultimate's file browser, or
-in the VICE emulator with
+`torchdeck.crt` is a 512K Magic Desk cartridge: run it from
+the C64 Ultimate's file browser, or in the VICE emulator
+with
 
     x64sc -cartcrt torchdeck.crt
 
