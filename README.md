@@ -35,9 +35,10 @@ explains itself under "How to play".
 
 ## Play it in a browser
 
-[Play online](https://claude.ai/artifact/NRAXe4sWTwBo6YGTcizNut),
-or download this repository and open `index.html`. There is
-nothing to build.
+**[Play online](https://mlongval.github.io/torch-and-deck/)**,
+free and without an account. Your scores stay in your own
+browser. Or download this repository and open `index.html`:
+there is nothing to build.
 
 ## What is in it
 

@@ -2,6 +2,7 @@
 NOTES.local.md
 /data/
 /web/
+/pages/
 /brief.html
 /c64/build/
 /c64/dist/torch*
