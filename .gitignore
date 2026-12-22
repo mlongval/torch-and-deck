@@ -1,0 +1,9 @@
+# private notes, saved games, things that are built
+NOTES.local.md
+/data/
+/web/
+/brief.html
+/c64/build/
+/c64/dist/torch*
+__pycache__/
+*.o

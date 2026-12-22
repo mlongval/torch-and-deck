@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torch and deck</title>
+<meta name="claude:search" content="A one-player dungeon-crawl card game played in the browser with a standard deck: clubs and spades are monsters, diamonds are weapons and hearts are healing potions. Each turn you face three of the four cards in a room or run from it, trying to reach the bottom of the deck alive. Dark stone-arch table with ivory cards illustrated in ink and watercolour (rats, wraiths, dragons, swords, potion bottles), health track, weapon stack, undo, a "still to come" count of the cards left, a daily dungeon that deals everyone the same checked-winnable cards each day, an optional spells mode where the red face cards become spells (lightning, shield, whetstone, resurrection), and a score history shared across devices. A roguelike solitaire in the style of Scoundrel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Alegreya+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+<!-- Torch and deck. Copyright (C) 2026 Michael Longval. SPDX-License-Identifier: GPL-3.0-only -->
+<style>
+:root{color-scheme:dark;--bg:#0f1e22;--stone:#1b3036;--stone2:#24404700;--ink:#eef0ea;--dim:#a9bcbc;--card:#f4efe3;--cink:#1a1a1a;--red:#c4232c;--hit:#ff6a5c;--wpn:#8fd0ff;--line:#3a5a60}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 70% at 50% 0%,#24434a 0%,var(--bg) 60%) fixed,var(--bg);color:var(--ink);font:16px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--wpn);outline-offset:2px}
+main{max-width:980px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-block:8px 4px}
+h1{font:400 clamp(32px,6vw,48px)/1.05 "IM Fell English SC",Georgia,serif;margin:0;flex:1 1 auto;display:flex;align-items:center;gap:10px}
+h1 svg{width:28px;height:44px;flex:none}
+.credit{color:var(--dim);font-size:14px;margin:0 0 10px}
+.hud{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:12px}
+.hud>div{background:#0b171acc;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.hud b{display:block;font-size:28px;line-height:1.1;font-weight:800}
+.hud small{color:var(--dim);font-size:14px}
+.pips{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px;margin-top:6px}
+.pips i{height:9px;border-radius:2px;background:#33484c}
+.pips i.on{background:var(--ink)}
+.hud .low b{color:var(--hit)}
+.arch{position:relative;border-radius:46% 46% 14px 14px/120px 120px 14px 14px;padding:clamp(40px,7vw,64px) clamp(10px,3vw,28px) 18px;background:
+ repeating-linear-gradient(0deg,#0000 0 31px,#0e1c1f 31px 33px),
+ repeating-linear-gradient(90deg,#0000 0 62px,#0e1c1f 62px 64px),
+ linear-gradient(#22393f,#16292d);border:3px solid #2f4b52;box-shadow:inset 0 0 60px #000a,0 10px 30px #0008}
+.arch::before{content:"";position:absolute;inset:10px;border-radius:inherit;background:radial-gradient(80% 70% at 50% 40%,#0a1416 0%,#0a1416e6 55%,#0a141600 100%);pointer-events:none}
+.room{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(6px,2vw,16px);max-width:680px;margin:0 auto}
+.slot{aspect-ratio:5/7;border:2px dashed #ffffff22;border-radius:10px}
+.card{position:relative;aspect-ratio:5/7;width:100%;border:0;border-radius:10px;background:linear-gradient(160deg,#fffaf0,var(--card) 60%,#e2dac8);color:var(--cink);padding:0;box-shadow:0 2px 0 #c9bfa9,0 8px 18px #0009;display:flex;flex-direction:column;align-items:center;justify-content:space-between;transition:transform .15s}
+.card.red{color:var(--red)}
+.card .cr{align-self:flex-start;padding:6px 0 0 8px;font:800 clamp(18px,4vw,28px)/1 "Alegreya Sans",sans-serif;text-align:center}
+.card .cr i{display:block;font-style:normal;font-size:.8em}
+.card svg{width:58%;flex:1 1 auto;max-height:52%}
+.card.pic{background:#f4efe3;justify-content:flex-end}
+.card.pic .cr{position:absolute;top:0;left:0}
+.card img{display:block;width:96%;margin:auto auto 0;aspect-ratio:1;object-fit:contain;min-height:0}
+.desc{font-style:italic;color:var(--dim)}
+.card .ct{font-size:clamp(13px,2.4vw,15px);font-weight:700;padding:0 4px 8px;color:#333;text-align:center;line-height:1.15}
+.card.red .ct{color:#7a1219}
+.card.sel{transform:translateY(-10px);box-shadow:0 0 0 4px var(--wpn),0 14px 24px #000b}
+.card[disabled]{cursor:default}
+.panel{position:relative;max-width:680px;margin:16px auto 0;min-height:112px;background:#0b171aee;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.panel p{margin:0 0 10px}
+.warn{color:var(--dim);font-size:15px;border-left:3px solid var(--wpn);padding-left:10px}
+.warn b{color:var(--wpn)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btn{min-height:44px;padding:8px 16px;border-radius:9px;border:2px solid var(--ink);background:var(--ink);color:#0b171a;font-weight:800;font-size:16px}
+.btn.alt{background:transparent;color:var(--ink)}
+.btn.wpn{background:var(--wpn);border-color:var(--wpn)}
+.btn.danger{background:var(--hit);border-color:var(--hit)}
+.btn[disabled]{opacity:.4;cursor:not-allowed}
+.btn kbd{font:inherit;font-weight:400;opacity:.65;margin-left:6px}
+.table{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr) minmax(0,1fr);gap:12px;margin-top:16px;align-items:start}
+.zone h2{font:400 18px/1.2 "IM Fell English SC",Georgia,serif;margin:0 0 6px;color:var(--dim)}
+.pile{position:relative;aspect-ratio:5/7;max-width:110px;border-radius:10px;background:url(art/card-back.webp) center/cover,#2b4a52;border:4px solid var(--card);box-shadow:3px 3px 0 #c9bfa9,6px 6px 0 #a99f8a,0 10px 20px #0009;display:grid;place-items:center;font:800 26px/1 "Alegreya Sans";color:var(--card)}
+.pile.empty{background:none;border:2px dashed #ffffff33;box-shadow:none;color:var(--dim);font-size:16px}
+.pile span{background:#0b171ae6;border-radius:8px;padding:4px 10px}
+.pile.empty span{background:none}
+.wz{display:flex;align-items:flex-start;min-height:80px}
+.wz .card{width:min(110px,30%);flex:none}
+.wz .card+.card{margin-left:-14%}
+.wz .card.slain{transform:translateY(14px)}
+.wz .card.slain::after{content:"slain";position:absolute;left:50%;top:46%;transform:translate(-50%,-50%) rotate(-14deg);background:#1a1a1aee;color:#f4efe3;font:800 13px/1 "Alegreya Sans",sans-serif;padding:4px 8px;border-radius:5px;letter-spacing:.04em}
+.wz .none{color:var(--dim);border:2px dashed #ffffff33;border-radius:10px;padding:14px;width:100%}
+.wz small{display:block}
+.wmeta{color:var(--dim);font-size:15px;margin-top:22px}
+.wmeta b{color:var(--wpn)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px;align-items:center}
+.log{margin-top:14px;font-size:15px;color:var(--dim);list-style:none;padding:0}
+.log li:first-child{color:var(--ink)}
+.over{text-align:center}
+.over h3{font:400 34px/1.05 "IM Fell English SC",Georgia,serif;margin:0 0 6px}
+.over .score{font-size:44px;font-weight:800;line-height:1}
+details{margin-top:20px;background:#0b171acc;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+summary{cursor:pointer;font-weight:800;min-height:28px}
+details ul{padding-left:20px;margin:8px 0}
+.modes{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:-4px 0 12px}
+.mode{margin:0;font-weight:700}
+.seg{display:flex;border:2px solid var(--ink);border-radius:10px;overflow:hidden}
+.seg button{min-height:44px;padding:6px 14px;border:0;background:transparent;font:700 16px "Alegreya Sans",sans-serif}
+.seg button[aria-pressed=true]{background:var(--ink);color:#0b171a}
+.seg button:focus-visible{outline:3px solid var(--wpn);outline-offset:-3px}
+.count{background:#0b171acc;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:12px}
+.count h2{font:400 18px/1.2 "IM Fell English SC",Georgia,serif;margin:0 0 4px;color:var(--dim)}
+.count h2 small{font:14px "Alegreya Sans",sans-serif}
+.count>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 14px}
+.count p{margin:0}
+.count b{font-size:22px}
+.count p small{display:block;color:var(--dim);font-size:14px;line-height:1.3}
+.hzone{grid-column:1/-1}
+.hzone h2 small{font:14px "Alegreya Sans",sans-serif}
+.hand{display:flex;gap:10px;min-height:60px}
+.hand .card{width:min(110px,30%)}
+
+.mode small{font-weight:400;color:var(--dim);font-size:15px}
+.histo{margin-top:20px;background:#0b171acc;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.histo h2{font:400 26px/1.1 "IM Fell English SC",Georgia,serif;margin:0 0 10px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.figs div{border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.figs b{display:block;font-size:26px;line-height:1.1}
+.figs small{color:var(--dim);font-size:14px}
+#hlist{list-style:none;padding:0;margin:0}
+#hlist li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:6px 0;border-top:1px solid var(--line)}
+#hlist .when{color:var(--dim);font-size:15px;flex:1 1 150px}
+#hlist .deal{flex:1 1 150px}
+#hlist .res{flex:0 0 70px}
+#hlist .sc{flex:0 0 44px;text-align:right;font-weight:800;font-size:18px}
+#hlist .won .sc{color:var(--wpn)}
+#hlist .btn{min-height:40px;padding:4px 12px;font-size:15px}
+.empty-h{color:var(--dim)}
+.sync{color:var(--dim);font-size:15px;margin:10px 0 0}
+@media(max-width:640px){
+ .hud{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .hud>div:first-child{grid-column:1/-1}
+ .table{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .table .wzone{grid-column:1/-1;order:-1}
+ .card .cr{padding:4px 0 0 5px}
+}
+
+.scene{position:fixed;inset:0;z-index:20;background:#070d0f;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column}
+.scene[hidden]{display:none}
+.scene .bg{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+.scene .bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%;opacity:0;transition:opacity 1.4s ease;animation:loom 9s ease-out both}
+.scene .bg img.on{opacity:1}
+.scene .bg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#070d0f55 0%,#070d0f22 30%,#070d0fcc 66%,#070d0f 88%)}
+.scene.end .bg::after{background:linear-gradient(180deg,#070d0f88 0%,#070d0fd9 45%,#070d0f 80%)}
+.scene.end .bg img{animation-duration:24s}
+.scene.lost .bg img{filter:grayscale(.75) brightness(.8)}
+.scene canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+.scene .in{position:relative;width:min(720px,100%);margin:auto auto 0;padding:24px max(18px,env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));text-align:center}
+.scene.end .in,.scene.how .in,.scene.code .in{margin-block:auto;padding-top:calc(24px + env(safe-area-inset-top))}
+.scene h2{font:400 clamp(48px,13vw,104px)/.95 "IM Fell English SC",Georgia,serif;margin:0 0 10px;color:#ffe2a8;text-shadow:0 0 28px #ff8a3d99,0 3px 0 #000;animation:glow 2.6s ease-in-out infinite alternate}
+.scene.lost h2{color:var(--ink);text-shadow:0 0 34px #7fa6b8aa,0 3px 0 #000}
+.scene.how h2,.scene.code h2{font-size:clamp(36px,8vw,56px);animation:none}
+.scene .who{font-size:20px;margin:0 0 4px;min-height:1.4em}
+.scene .by{color:var(--dim);font-size:16px;margin:0 0 18px;text-wrap:balance}
+.scene .btns{justify-content:center}
+.scene .hint{color:var(--dim);font-size:15px;margin:14px 0 0;min-height:1.4em}
+.scene .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:16px 0;text-align:left}
+.scene .sum div{background:#0b171ae0;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.scene .sum b{display:block;font-size:26px;line-height:1.15}
+.scene .sum small{color:var(--dim);font-size:14px}
+.scene .deckr{background:#0b171ae0;border:1px solid var(--line);border-radius:10px;padding:10px 14px;text-align:left;margin:0 0 16px}
+.scene .deckr p{margin:0}
+.scene .meter{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin:8px 0 6px}
+.scene .meter i{height:12px;border-radius:3px;background:#33484c}
+.scene .meter i.on{background:var(--wpn)}
+.scene .deckr small{color:var(--dim);font-size:14px}
+.scene .note{font-size:21px;line-height:1.35;margin:0 0 18px;text-wrap:balance}
+.trophies{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 0}
+.trophies figure{margin:0}
+.trophies img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:2px solid var(--line);display:block}
+.trophies .no{aspect-ratio:1;border-radius:10px;border:2px dashed var(--line);display:grid;place-items:center;color:var(--dim);font-size:15px}
+.trophies figcaption{font-size:14px;line-height:1.25;margin-top:4px}
+.trophies figcaption small{display:block;color:var(--dim);font-size:14px}
+.scene.how{background:radial-gradient(120% 70% at 50% 0%,#24434a 0%,#0f1e22 60%)}
+.scene.how .in{text-align:left}
+.scene.how h2{text-align:center}
+.scene.how h3{font:400 28px/1.1 "IM Fell English SC",Georgia,serif;margin:26px 0 6px;color:#ffe2a8}
+.scene.how p,.scene.how li{line-height:1.5}
+.scene.how ul{padding-left:20px;margin:6px 0}
+.scene.how li{margin:6px 0}
+.scene.how .thanks{background:#0b171acc;border:1px solid var(--line);border-radius:12px;padding:4px 18px 12px;margin-top:26px}
+.scene.how .thanks .names{font:400 30px/1.15 "IM Fell English SC",Georgia,serif;margin:4px 0}
+.scene .stick{position:sticky;bottom:0;padding:14px 0 4px;background:linear-gradient(180deg,#0f1e2200,#0f1e22 40%)}
+.scene input{font:inherit;font-size:20px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:#0b171a;color:var(--ink);width:min(300px,100%);text-align:center;text-transform:uppercase;margin-bottom:14px}
+h1 svg{cursor:default}
+.scene .banner{display:block;width:min(100%,640px);height:auto;margin:0 auto;filter:drop-shadow(0 6px 18px #000)}
+.torch{display:block;flex:none;aspect-ratio:82/290;background:url(art/torch.webp) 0 0/600% 100% no-repeat;animation:burn .8s steps(6) infinite;filter:drop-shadow(0 -10px 26px #ff8a3d88)}
+.torch.b{animation-delay:-.4s}
+.scene.title .torch{position:fixed;top:max(5vh,env(safe-area-inset-top));height:min(46vh,480px);left:max(2vw,calc(50vw - 460px))}
+.scene.title .torch.b{left:auto;right:max(2vw,calc(50vw - 460px))}
+.scene .head{display:flex;align-items:center;justify-content:center;gap:clamp(8px,4vw,36px);margin-bottom:8px}
+.scene .head .torch{height:clamp(150px,26vh,230px)}
+.scene .head h2{margin:0}
+.scene.lost .torch{filter:hue-rotate(175deg) saturate(.8) drop-shadow(0 -10px 26px #7fc4ff77)}
+@keyframes burn{to{background-position:120% 0}}
+@keyframes loom{from{transform:scale(1.02)}to{transform:scale(1.16)}}
+@keyframes glow{from{opacity:.88}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.scene .bg img,.scene h2,.torch{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <h1><svg id="torch" viewBox="0 0 28 44" aria-hidden="true"><path d="M14 2c5 6 8 10 6 15-1 3-4 4-6 4s-5-1-6-4C6 12 11 9 14 2z" fill="#ff8a3d"/><path d="M14 9c2 4 3 6 2 9-.5 1-1.5 1.5-2 1.5S12.5 19 12 18c-1-3 0-5 2-9z" fill="#ffe2a8"/><path d="M8 22h12l-3 20h-6z" fill="#6b4a33"/><rect x="7" y="21" width="14" height="4" rx="1" fill="#8a8f8f"/></svg>Torch and deck</h1>
+</header>
+<p class="credit">A solo dungeon crawl with a standard deck, played by the rules of <em>Scoundrel</em> by Zach Gage and Kurt Bieg (2011).</p>
+
+<div class="modes"><p class="mode" id="mode"></p><div class="seg" role="group" aria-label="Game mode"><button id="mClassic" aria-pressed="true">Classic</button><button id="mSpells" aria-pressed="false">With spells</button></div></div>
+<section class="hud" aria-label="Status">
+ <div id="hpBox"><small>Health</small><b id="hp">20 / 20</b><div class="pips" id="pips"></div></div>
+ <div><small>Dungeon</small><b id="left">44</b><small id="monLeft">monsters left</small></div>
+ <div><small>This turn</small><b id="turnN">0 / 3</b><small id="potNote">potion ready</small></div>
+</section>
+
+<section class="count" id="count" aria-label="Still to come"></section>
+<section class="arch" aria-label="The room">
+ <div class="room" id="room"></div>
+ <div class="panel" id="panel" aria-live="polite"></div>
+</section>
+
+<section class="table">
+ <div class="zone"><h2>Dungeon</h2><div class="pile" id="deck"></div></div>
+ <div class="zone wzone"><h2>Equipped weapon and its kills</h2><div class="wz" id="wz"></div><div class="wmeta" id="wmeta"></div></div>
+ <div class="zone"><h2>Discard</h2><div class="pile disc" id="disc"></div></div>
+ <div class="zone hzone" id="handZone" hidden><h2>Spells in your hand <small>(up to 2; tap one to cast)</small></h2><div class="hand" id="hand"></div></div>
+</section>
+
+<div class="bar">
+ <button class="btn alt" id="avoid">Run from room<kbd>R</kbd></button>
+ <button class="btn alt" id="undo">Undo<kbd>U</kbd></button>
+ <button class="btn alt" id="newg"></button>
+ <button class="btn alt" id="daily"></button>
+ <button class="btn alt" id="replay"></button>
+ <button class="btn alt" id="howto">How to play<kbd>?</kbd></button>
+ <button class="btn alt" id="intro">Intro</button>
+</div>
+<ul class="log" id="log"></ul>
+
+<section class="histo" aria-label="Your games">
+ <h2>Your games</h2>
+ <div class="figs" id="figs"></div>
+ <ol id="hlist"></ol>
+ <p class="sync" id="sync"></p>
+ <div class="btns" style="margin-top:10px"><button class="btn alt" id="hclear">Clear history</button></div>
+</section>
+</main>
+
+<div class="scene" id="scene" role="dialog" aria-modal="true" aria-label="Torch and deck" tabindex="-1" hidden></div>
+<template id="howtpl">
+ <h2>How to play</h2>
+ <div class="trophies">
+  <figure><img src="art/monster-S-14.webp" alt=""><figcaption>Monsters<small>♠ and ♣</small></figcaption></figure>
+  <figure><img src="art/weapon-D-10.webp" alt=""><figcaption>Weapons<small>♦ 2 to 10</small></figcaption></figure>
+  <figure><img src="art/potion-H-10.webp" alt=""><figcaption>Potions<small>♥ 2 to 10</small></figcaption></figure>
+  <figure><img src="art/spell-H-14.webp" alt=""><figcaption>Spells<small>optional</small></figcaption></figure>
+ </div>
+ <h3>The goal</h3>
+ <p>Get through all 44 cards of the dungeon alive. You start with 20 health, which is also the most you can have.</p>
+ <h3>The rooms</h3>
+ <ul>
+  <li>Each room has four cards. Take three of them, one at a time; the fourth stays for the next room.</li>
+  <li>Or run: all four cards go to the bottom of the dungeon. You can't run from two rooms in a row, and only before you take a card.</li>
+ </ul>
+ <h3>Fighting</h3>
+ <ul>
+  <li>A monster is as strong as its rank: J 11, Q 12, K 13, A 14.</li>
+  <li><strong>Bare hands:</strong> you take its full strength as damage. <strong>With your weapon:</strong> you take only what exceeds the weapon. The monster dies either way.</li>
+  <li><strong>The catch:</strong> after a kill, that weapon can only strike monsters no stronger than its last kill. The dead monsters laid on the weapon show its limit.</li>
+  <li>Taking a new weapon throws away the old one with its kills.</li>
+ </ul>
+ <h3>Potions</h3>
+ <p>A potion heals its value, up to 20. Only the first one each turn works; a second is wasted.</p>
+ <h3>The score</h3>
+ <p>If you win, your health is your score (at 20 health with a potion as the last card, add that potion). If you die, it is your health minus every monster still left.</p>
+ <h3>With spells</h3>
+ <p>Our own addition, not part of Scoundrel: the 8 red face cards join the dungeon as spells. Taking one counts as one of your three cards. You keep up to two and cast them when you like, which does not count as a card.</p>
+ <ul id="spelllist"></ul>
+ <h3>Good to know</h3>
+ <ul>
+  <li>The daily dungeon is the same deal for everyone that day, and has been checked: it can be won. Your first try is the one that counts.</li>
+  <li>"Still to come" counts the cards left, so you don't have to remember them.</li>
+  <li>Keys: 1–4 pick a card, W weapon, B bare hands, Enter take, R run, U undo, N new game, D daily dungeon, P replay this deal, ? this page.</li>
+ </ul>
+ <div class="thanks">
+  <h3 style="margin-top:12px">Credits</h3>
+  <p style="margin:0">This game is played by the rules of <strong>Scoundrel</strong>, a single player rogue-like card game invented by</p>
+  <p class="names">Zach Gage and Kurt Bieg</p>
+  <p style="margin:0">Version 1.0, 15 August 2011. The classic rules are entirely theirs: thank you both for a wonderful game.</p>
+  <p>Torch and deck is an unofficial fan version, not made or approved by them. It was made by Michael Longval and Claude (Anthropic), with pictures painted by Google Gemini. The spells are our own addition.</p>
+  <p>Free software under the GNU GPL, version 3. Source and C64 version: <a href="https://github.com/mlongval/torch-and-deck" target="_blank" rel="noopener" style="color:inherit">github.com/mlongval/torch-and-deck</a></p>
+ </div>
+ <div class="stick btns"><button class="btn" data-s="close">Back</button></div>
+</template>
+<script src="art/cards.js"></script>
+<script>
+{
+const MAX = 20, KEY = 'torchdeck.v1', STATS = 'torchdeck.stats.v1', HKEY = 'torchdeck.history.v1', DKEY = 'torchdeck.device', CKEY = 'torchdeck.cleared';
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const fmtDay = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long'}); };
+const hashStr = t => { let h = 2166136261; for (const ch of t){ h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+/* Fair dailies: for each day the first reshuffle (#n) that a search
+   proved winnable; see tools/solver.js and tools/fair-dailies.txt. */
+const FAIR = '908f7h3f3246f5926c0u8pqhg0b663472194j01l681k71500a0057627126y8afbcpb6l2c03ia95j8v207b0go0647032072022100b5322d8452400044om7c29100e7613qg0271012g40j06gf2920441ec61j11a263226351bn00d4062c125h602518384004c2466a01670dm62401eb42312200c900321321g27141d3fl86495bc53540g12132712844215d0837570ad1m751b42757692a216118a2f4199i100c2670g00141868j94m1g4j40415477d8j38003b291ad785091q6632411', FAIR0 = Date.UTC(2026, 11, 21);
+const fairIdx = k => { const [y, m, d] = k.split('-').map(Number); return Math.round((Date.UTC(y, m - 1, d) - FAIR0) / 864e5); };
+const isFair = k => k === '2026-12-20' || (fairIdx(k) >= 0 && fairIdx(k) < FAIR.length);
+const fairN = k => { const i = fairIdx(k); return i >= 0 && i < FAIR.length ? parseInt(FAIR[i], 36) : 0; };
+const dailySeed = k => hashStr('torch-and-deck/' + k + (fairN(k) ? '#' + fairN(k) : ''));
+function rng(seed){ let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const SUIT = {S:'♠',C:'♣',D:'♦',H:'♥'}, SNAME = {S:'spades',C:'clubs',D:'diamonds',H:'hearts'};
+const RANK = r => ({11:'J',12:'Q',13:'K',14:'A'})[r] || String(r);
+const kind = c => (c.s === 'D' || c.s === 'H') && c.r > 10 ? 'spell' : c.s === 'D' ? 'weapon' : c.s === 'H' ? 'potion' : 'monster';
+/* Spells mode: the 8 red face cards the classic game leaves out. */
+const SPELLS = {
+ D11: ['Whetstone', 'Your weapon forgets its kills and can strike any monster again.'],
+ D12: ['Smoke bomb', 'Run from this room even if you ran from the last one.'],
+ D13: ['Shield', 'Your next fight does half damage (rounded down).'],
+ D14: ['Lightning', 'Destroy one monster in the room. It does not count as one of your three cards.'],
+ H11: ['Scout', 'See the next four cards of the dungeon until the room refills.'],
+ H12: ['Second wind', 'A second potion this turn will heal you.'],
+ H13: ['Rest', 'Heal 5, up to 20.'],
+ H14: ['Resurrection', 'Works on its own: if a blow would kill you, you survive with 1 health instead.']
+};
+const HAND_MAX = 2;
+const ART = {
+ spell:'<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M30 4l5.5 16.5L52 26l-16.5 5.5L30 48l-5.5-16.5L8 26l16.5-5.5z" fill="currentColor"/><circle cx="47" cy="47" r="4" fill="currentColor"/><circle cx="13" cy="49" r="2.5" fill="currentColor"/></svg>',
+ monster:'<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M9 6q4 18 15 21l-8 7zM51 6q-4 18-15 21l8 7z" fill="currentColor"/><ellipse cx="30" cy="37" rx="17" ry="16" fill="currentColor"/><circle cx="23" cy="33" r="3.6" fill="#f4efe3"/><circle cx="37" cy="33" r="3.6" fill="#f4efe3"/><path d="M21 43l4.5 5 4.5-5 4.5 5 4.5-5" fill="none" stroke="#f4efe3" stroke-width="2.6" stroke-linejoin="round"/></svg>',
+ weapon:'<svg viewBox="0 0 60 60" aria-hidden="true"><g transform="rotate(40 30 30)"><path d="M27.5 6 30 1l2.5 5v33h-5z" fill="currentColor"/><rect x="19" y="39" width="22" height="4.5" rx="2" fill="currentColor"/><rect x="28" y="43" width="4" height="10" fill="#5a3d2a"/><circle cx="30" cy="55.5" r="3" fill="currentColor"/></g></svg>',
+ potion:'<svg viewBox="0 0 60 60" aria-hidden="true"><path d="M24 5h12M26 6v14L14 40a7 7 0 0 0 6 11h20a7 7 0 0 0 6-11L34 20V6" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M17.5 36h25l4 6.5a4.5 4.5 0 0 1-4 6.5h-25a4.5 4.5 0 0 1-4-6.5z" fill="currentColor"/><path d="M27 24h6" stroke="currentColor" stroke-width="2"/></svg>'
+};
+const $ = id => document.getElementById(id);
+let S, sel = -1, hsel = -1, hist = [], pending = null, pendT = 0;
+const MKEY = 'torchdeck.modepref';
+let pref = (() => { try { return localStorage.getItem(MKEY) === 'spells' ? 'spells' : null; } catch(e){ return null; } })();
+
+function newDeck(seed, mode){
+ const R = rng(seed), d = [];
+ for (const s of ['S','C']) for (let r = 2; r <= 14; r++) d.push({s, r});
+ for (const s of ['D','H']) for (let r = 2; r <= 10; r++) d.push({s, r});
+ for (let i = d.length - 1; i > 0; i--){ const j = Math.floor(R() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+ if (mode === 'spells'){ // same base deal, spells slipped in at seeded places
+  const R2 = rng(seed ^ 0x9e3779b9);
+  for (const s of ['D','H']) for (let r = 11; r <= 14; r++) d.splice(Math.floor(R2() * (d.length + 1)), 0, {s, r});
+ }
+ return d;
+}
+function fresh(o = {}){
+ const seed = o.seed ?? (Math.random() * 4294967296 >>> 0), daily = o.daily || null, mode = o.mode || null;
+ const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), seed, daily, mode, hand: [], shield: false, peek: false, zap: false, wr: 0, hurt: 0, healed: 0, blade: 0, runs: 0, deck: newDeck(seed, mode), room: [null,null,null,null], hp: MAX, weapon: null, slain: [], disc: 0,
+  picks: 0, potion: false, ranLast: false, last: null, over: null, log: [daily ? `The dungeon of ${fmtDay(daily)}: the same deal for everyone today.` : 'You step into the dungeon.']};
+ fill(s); return s;
+}
+function fill(s){ for (let i = 0; i < 4; i++) if (!s.room[i] && s.deck.length) s.room[i] = s.deck.shift(); }
+const roomCards = s => s.room.filter(Boolean);
+const say = t => { S.log.unshift(t); S.log.length = Math.min(S.log.length, 8); };
+const info = c => kind(c) === 'spell' ? SPELLS[c.s + c.r] : (window.CARDS || {})[c.s + c.r];
+const FILE = {S:'monster-S',C:'monster-C',D:'weapon-D',H:'potion-H'};
+const name = c => { const n = info(c);
+ if (kind(c) === 'spell') return `${n[0]} spell (${RANK(c.r)}${SUIT[c.s]})`;
+ if (kind(c) === 'monster') return n ? `${n[0]} (${RANK(c.r)}${SUIT[c.s]}, ${c.r})` : `${RANK(c.r)}${SUIT[c.s]} monster (${c.r})`;
+ return n ? `${n[0]} (${c.r}${SUIT[c.s]})` : `${c.r}${SUIT[c.s]} ${kind(c)}`; };
+const lastKill = () => { const k = S.slain.slice(S.wr || 0); return k.length ? k[k.length - 1].r : null; };
+const canWeapon = c => S.weapon && (lastKill() == null || c.r <= lastKill());
+const wDmg = c => Math.max(0, c.r - S.weapon.r);
+const dmgTxt = n => n ? `take ${n} damage` : 'take no damage';
+
+function push(){ hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift(); }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify({S, hist: hist.slice(-20)})); } catch(e){} }
+
+function take(i, how){
+ const c = S.room[i]; if (!c || S.over || S.zap) return;
+ const k = kind(c);
+ if (k === 'spell' && how === 'keep' && S.hand.length >= HAND_MAX) return;
+ push(); S.room[i] = null; sel = -1;
+ if (k !== 'spell') S.last = c;
+ if (k === 'spell'){
+  if (how === 'keep'){ S.hand.push(c); say(`Took the ${name(c)} into your hand.`); }
+  else { S.disc++; say(`Left the ${name(c)} on the discard pile.`); }
+ } else if (k === 'weapon'){
+  if (S.weapon){ S.disc += 1 + S.slain.length; say(`Equipped the ${name(c)}; the ${S.weapon.r}${SUIT.D} and its ${S.slain.length} kill${S.slain.length===1?'':'s'} are discarded.`); }
+  else say(`Equipped the ${name(c)}.`);
+  S.weapon = c; S.slain = []; S.wr = 0;
+ } else if (k === 'potion'){
+  S.disc++;
+  if (S.potion) say(`Second potion this turn: the ${name(c)} is wasted.`);
+  else { const was = S.hp; S.hp = Math.min(MAX, S.hp + c.r); S.potion = true; S.healed += S.hp - was; say(`Drank the ${name(c)}: +${S.hp - was} health.`); }
+ } else {
+  let dmg;
+  if (how === 'w' && canWeapon(c)){ dmg = wDmg(c); S.blade++; S.slain.push(c); say(`Slew the ${name(c)} with your ${S.weapon.r}${SUIT.D}: ${dmg ? dmg + ' damage' : 'no damage'}.`); }
+  else { dmg = c.r; S.disc++; say(`Fought the ${name(c)} bare-handed: ${dmg} damage.`); }
+  if (S.shield){ const cut = dmg - Math.floor(dmg / 2); dmg -= cut; S.shield = false; say(`Your shield took ${cut} of the damage.`); }
+  S.hp -= dmg; S.hurt += dmg;
+  rescue();
+ }
+ S.picks++;
+ after();
+}
+function rescue(){
+ const j = S.hand.findIndex(h => h.s === 'H' && h.r === 14);
+ if (S.hp <= 0 && j >= 0){ S.hand.splice(j, 1); S.disc++; S.hp = 1; say('Resurrection! You rise again with 1 health.'); }
+}
+function after(){
+ if (S.hp <= 0) return end(false);
+ const left = roomCards(S).length;
+ if (!left && !S.deck.length) return end(true);
+ if (S.picks >= 3 || !left){ S.picks = 0; S.potion = false; S.ranLast = false; S.peek = false; fill(S); }
+ draw();
+}
+/* Spells are cast from the hand; casting is not one of the three picks. */
+function castable(c){
+ switch (c.s + c.r){
+  case 'D11': return S.weapon && lastKill() != null ? '' : 'Needs a weapon that has made a kill.';
+  case 'D12': return S.picks === 0 && roomCards(S).length === 4 ? '' : 'Only before you take a card from a full room.';
+  case 'D13': return S.shield ? 'Your shield is already up.' : '';
+  case 'D14': return roomCards(S).some(m => kind(m) === 'monster') ? '' : 'No monster in the room.';
+  case 'H11': return S.peek ? 'You are already scouting.' : S.deck.length ? '' : 'The dungeon is empty.';
+  case 'H12': return S.potion ? '' : 'You have not drunk a potion this turn.';
+  case 'H13': return S.hp < MAX ? '' : 'You are at full health.';
+  case 'H14': return 'It works on its own when you would die.';
+ }
+ return 'Unknown spell.';
+}
+function cast(j){
+ const c = S.hand[j]; if (!c || S.over || castable(c)) return;
+ push(); hsel = -1;
+ if (c.s + c.r === 'D14'){ S.zap = true; S.zapIdx = j; say('Lightning crackles in your hand: choose a monster.'); return draw(); }
+ S.hand.splice(j, 1); S.disc++;
+ switch (c.s + c.r){
+  case 'D11': S.wr = S.slain.length; say(`Whetstone: your ${S.weapon.r}${SUIT.D} can strike any monster again.`); break;
+  case 'D12': { const cs = roomCards(S); S.deck.push(...cs); S.room = [null,null,null,null]; fill(S); S.ranLast = true; S.runs++; S.potion = false; S.picks = 0; S.peek = false; say('Smoke bomb: you slip away; the room goes to the bottom of the dungeon.'); break; }
+  case 'D13': S.shield = true; say('Shield raised: your next fight does half damage.'); break;
+  case 'H11': S.peek = true; say('Scout: you see what lies ahead.'); break;
+  case 'H12': S.potion = false; say('Second wind: another potion this turn will heal you.'); break;
+  case 'H13': { const was = S.hp; S.hp = Math.min(MAX, S.hp + 5); S.healed += S.hp - was; say(`Rest: +${S.hp - was} health.`); break; }
+ }
+ draw();
+}
+function zap(i){
+ const m = S.room[i]; if (!S.zap || !m || kind(m) !== 'monster') return;
+ const c = S.hand[S.zapIdx]; S.hand.splice(S.zapIdx, 1); S.disc += 2; S.zap = false; S.room[i] = null; sel = -1;
+ say(`Lightning destroys the ${name(m)}.`);
+ after();
+}
+function cancelZap(){ if (!S.zap) return; S = norm(JSON.parse(hist.pop())); draw(); }
+function drop(j){ const c = S.hand[j]; if (!c || S.over) return; push(); hsel = -1; S.hand.splice(j, 1); S.disc++; say(`Dropped the ${name(c)}.`); draw(); }
+function run(){
+ if (!canRun()) return;
+ push(); sel = -1; hsel = -1;
+ const cs = roomCards(S); S.deck.push(...cs); S.room = [null,null,null,null]; fill(S);
+ S.ranLast = true; S.runs++; S.potion = false; S.picks = 0; S.peek = false;
+ say('You fled the room; its four cards go to the bottom of the dungeon.');
+ draw();
+}
+const canRun = () => !S.over && !S.zap && S.picks === 0 && !S.ranLast && roomCards(S).length === 4;
+function end(won){
+ if (won){
+  let sc = S.hp, bonus = 0;
+  if (S.hp === MAX && S.last && kind(S.last) === 'potion') bonus = S.last.r;
+  S.over = {won, score: sc + bonus, why: bonus ? `${S.hp} health + ${bonus} for the final potion` : `${S.hp} health remaining`};
+  say(`You cleared the dungeon. Score ${S.over.score}.`);
+ } else {
+  const rest = [...S.deck, ...roomCards(S)].filter(c => kind(c) === 'monster').reduce((a, c) => a + c.r, 0);
+  S.over = {won, score: S.hp - rest, why: `${S.hp} health minus ${rest} for the monsters still lurking`};
+  say(`You fell in the dungeon. Score ${S.over.score}.`);
+ }
+ record(); draw();
+ setTimeout(() => { if (S.over && !scene) ending(); }, 900);
+}
+function stats(){ try { return JSON.parse(localStorage.getItem(STATS)) || {}; } catch(e){ return {}; } }
+function record(){
+ if (S.cheat) return;
+ try {
+  const st = stats(); if (st.lastId === S.id) return;
+  st.lastId = S.id; st.played = (st.played||0) + 1; if (S.over.won) st.won = (st.won||0) + 1;
+  st.best = st.best == null ? S.over.score : Math.max(st.best, S.over.score);
+  localStorage.setItem(STATS, JSON.stringify(st));
+ } catch(e){}
+ if (history().some(g => g.id === S.id)) return;
+ const first = !!S.daily && !history().some(g => g.daily === S.daily && (g.mode || null) === (S.mode || null));
+ const g = {id: S.id, t: Date.now(), score: S.over.score, won: S.over.won, seed: S.seed ?? null, daily: S.daily || null, first, mode: S.mode || null};
+ const h = localHist(); h.push(g);
+ try { localStorage.setItem(HKEY, JSON.stringify(h.slice(-2000))); } catch(e){}
+ if (cloud) cloud.col.doc(g.id).set(g).catch(() => {});
+}
+/* History lives in this browser and, when signed in, in a private
+   per-person collection so every device sees the same games. */
+let cloud = null, remote = null, uploading = false;
+function localHist(){ try { const h = JSON.parse(localStorage.getItem(HKEY)); return Array.isArray(h) ? h : []; } catch(e){ return []; } }
+function deviceId(){ try { let d = localStorage.getItem(DKEY); if (!d){ d = Math.random().toString(36).slice(2, 10); localStorage.setItem(DKEY, d); } return d; } catch(e){ return 'x'; } }
+const clearedAt = () => { let l = 0; try { l = +(localStorage.getItem(CKEY) || 0); } catch(e){} return Math.max(remote?.find(g => g.cleared)?.t || 0, l); };
+function history(){
+ const m = new Map(), c = clearedAt();
+ for (const g of localHist()) m.set(g.id, g);
+ for (const g of remote || []) if (!g.legacy && !g.cleared) m.set(g.id, g);
+ return [...m.values()].filter(g => g.t > c).sort((a, b) => a.t - b.t);
+}
+function legacyLocal(){
+ if (clearedAt()) return null;
+ const st = stats(), h = localHist(), played = (st.played || 0) - h.length;
+ return played > 0 ? {legacy: true, played, won: Math.max(0, (st.won || 0) - h.filter(g => g.won).length), best: st.best ?? null} : null;
+}
+function totals(){
+ const h = history(), c = clearedAt(), lid = 'legacy-' + deviceId();
+ let played = h.length, won = h.filter(g => g.won).length, best = h.length ? Math.max(...h.map(g => g.score)) : null;
+ const leg = (remote || []).filter(g => g.legacy && g.t > c);
+ if (!leg.some(g => g.id === lid)){ const l = legacyLocal(); if (l) leg.push(l); }
+ for (const l of leg){ played += l.played; won += l.won; if (l.best != null) best = best == null ? l.best : Math.max(best, l.best); }
+ return {played, won, best};
+}
+async function upload(){
+ if (uploading || !cloud || !remote) return;
+ uploading = true;
+ try {
+  const have = new Set(remote.map(g => g.id)), c = clearedAt();
+  for (const g of localHist()) if (g.t > c && !have.has(g.id)) await cloud.col.doc(g.id).set(g);
+  const lid = 'legacy-' + deviceId(), l = legacyLocal();
+  if (l && !have.has(lid)) await cloud.col.doc(lid).set({...l, id: lid, t: Date.now()});
+ } catch(e){}
+ uploading = false;
+}
+async function connect(){
+ try {
+  const db = await window.claude?.use?.('db'); if (!db) return;
+  const user = await window.claude.use('user'); const uid = user && await user.id(); if (!uid) return;
+  cloud = {col: db.collection('data/users/' + uid)};
+  cloud.col.onSnapshot(snap => {
+   remote = snap.docs.map(d => d.data());
+   if (!snap.metadata?.fromCache) upload();
+   drawHistory();
+  }, () => { cloud = null; drawHistory(); });
+  drawHistory();
+ } catch(e){ cloud = null; }
+}
+const firstTry = (k, m) => history().find(g => g.daily === k && g.first && (g.mode || null) === (m || null));
+function drawHistory(){
+ const h = history(), st = totals();
+ let cur = 0, best = 0, run = 0;
+ for (const g of h){ run = g.won ? run + 1 : 0; best = Math.max(best, run); }
+ cur = run;
+ const t = today(), ft = firstTry(t, pref);
+ const figs = [
+  [st.played || 0, 'games played'],
+  [st.played ? `${st.won || 0} (${Math.round(100 * (st.won || 0) / st.played)}%)` : '0', 'won'],
+  [st.best ?? '–', 'best score'],
+  [cur, 'wins in a row now'],
+  [best, 'longest winning run'],
+  [ft ? ft.score : '–', (ft ? `today's dungeon, ${ft.won ? 'won' : 'fell'}` : "today's dungeon: not tried") + (pref === 'spells' ? ' (spells)' : '')]
+ ];
+ $('figs').innerHTML = figs.map(([b, l]) => `<div><b>${b}</b><small>${l}</small></div>`).join('');
+ const rows = h.slice(-20).reverse();
+ $('hlist').innerHTML = rows.length ? rows.map(g => {
+  const d = new Date(g.t), when = d.toLocaleDateString(undefined, {weekday:'short', day:'numeric', month:'short'}) + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const deal = (g.daily ? `Daily dungeon, ${g.daily === t ? 'today' : fmtDay(g.daily)}${g.first ? ' (first try)' : ' (replay)'}` : 'Random deal') + (g.mode === 'spells' ? ' · spells' : '');
+  const key = 'h' + g.id, btn = g.seed == null ? '' : `<button class="btn alt" data-h="${g.id}">${pending === key ? 'Abandon this game?' : 'Play again'}</button>`;
+  return `<li class="${g.won ? 'won' : ''}"><span class="when">${when}</span><span class="deal">${deal}</span><span class="res">${g.won ? 'Won' : 'Fell'}</span><span class="sc">${g.score}</span>${btn}</li>`;
+ }).join('') : '<li class="empty-h">Finished games will be listed here.</li>';
+ $('hclear').textContent = pending === 'clear' ? 'Really clear all?' : 'Clear history';
+ $('hclear').disabled = !h.length && !st.played;
+ $('sync').textContent = cloud ? (remote ? 'Shared across your devices where you are signed in to claude.ai.' : 'Connecting to your saved games…') : 'Saved on this device only.';
+}
+
+function cardHTML(c, attrs = ''){
+ const k = kind(c), red = c.s === 'D' || c.s === 'H';
+ const n = info(c), val = k === 'potion' ? `+${c.r}` : k === 'spell' ? 'spell' : c.r;
+ const label = n ? `${n[0]} ${val}` : k === 'monster' ? `Monster ${c.r}` : k === 'weapon' ? `Weapon ${c.r}` : `Potion +${c.r}`;
+ const pic = n ? `<img src="art/${k === 'spell' ? 'spell-' + c.s : FILE[c.s]}-${String(c.r).padStart(2,'0')}.webp" alt="">` : ART[k];
+ return `<button class="card ${red?'red':''} ${n?'pic':''} ${k === 'spell'?'spell':''}" ${attrs} aria-label="${label}, ${RANK(c.r)} of ${SNAME[c.s]}"><span class="cr">${RANK(c.r)}<i>${SUIT[c.s]}</i></span>${pic}<span class="ct">${label}</span></button>`;
+}
+function panel(){
+ if (S.over){
+  const o = S.over;
+  return `<div class="over"><h3>${o.won ? 'The dungeon is cleared' : 'You have fallen'}</h3><div class="score">${o.score}</div><p>${o.why}</p><div class="btns" style="justify-content:center"><button class="btn" data-a="new">New deal</button>${S.seed != null ? '<button class="btn alt" data-a="replay">Replay this deal</button>' : ''}${S.daily === today() ? '' : '<button class="btn alt" data-a="daily">Today\'s dungeon</button>'}<button class="btn alt" data-a="undo">Undo last move</button><button class="btn alt" data-a="ending">How it went</button></div></div>`;
+ }
+ if (S.zap) return `<p>Lightning: tap a monster in the room to destroy it.</p><div class="btns"><button class="btn alt" data-a="unzap">Cancel</button></div>`;
+ if (hsel >= 0 && S.hand[hsel]){
+  const c = S.hand[hsel], why = castable(c);
+  return `<p>${name(c)}.</p><p class="desc">${info(c)[1]}</p>${why ? `<p class="warn">${why}</p>` : ''}<div class="btns"><button class="btn wpn" data-a="cast" ${why ? 'disabled' : ''}>Cast</button><button class="btn alt" data-a="drop">Drop it</button><button class="btn alt" data-a="cancel">Back</button></div>`;
+ }
+ if (sel < 0 || !S.room[sel]){
+  const n = roomCards(S).length, need = S.deck.length ? 3 - S.picks : n;
+  let t = S.picks === 0 ? `A new room. Choose a card to face (${need} to go)` : `Choose your next card (${need} to go)`;
+  t += S.picks === 0 && n === 4 ? (S.ranLast ? ' — you fled the last room, so this one must be faced.' : ', or run from the room.') : '.';
+  const notes = [];
+  if (S.shield) notes.push('Shield up: your next fight does half damage.');
+  if (S.peek) notes.push('Scout: next in the dungeon, ' + (S.deck.slice(0, 4).map(name).join(', ') || 'nothing') + '.');
+  return `<p>${t}</p>${notes.map(x => `<p class="warn">${x}</p>`).join('')}<p style="color:var(--dim);margin:0">Tap a card to see what it will do.</p>`;
+ }
+ const c = S.room[sel], k = kind(c), d = info(c) ? `<p class="desc">${info(c)[1]}</p>` : '';
+ const kill = d => d >= S.hp ? (S.hand.some(h => h.s === 'H' && h.r === 14) ? ' — Resurrection saves you' : ' — this kills you') : '';
+ if (k === 'spell'){
+  const full = S.hand.length >= HAND_MAX;
+  return `<p>${name(c)}: it counts as one of your three cards.</p>${d}${full ? '<p class="warn">Your hand is full (2 spells): cast or drop one first to keep this.</p>' : ''}<div class="btns"><button class="btn wpn" data-a="keep" ${full ? 'disabled' : ''}>Keep it</button><button class="btn" data-a="leave">Discard it</button><button class="btn alt" data-a="cancel">Back</button></div>`;
+ }
+ if (k === 'weapon') return `<p>${name(c)}. ${S.weapon ? `Equipping it discards your ${S.weapon.r}${SUIT.D}${S.slain.length ? ' and its kills' : ''}.` : 'You have no weapon yet.'}</p>${d}<div class="btns"><button class="btn wpn" data-a="take">Equip<kbd>↵</kbd></button><button class="btn alt" data-a="cancel">Back</button></div>`;
+ if (k === 'potion'){
+  const gain = Math.min(MAX, S.hp + c.r) - S.hp;
+  return `<p>${name(c)}. ${S.potion ? 'You already drank a potion this turn: it will be wasted.' : `Heals ${gain} (to ${S.hp + gain}).`}</p>${d}<div class="btns"><button class="btn" data-a="take">${S.potion ? 'Discard' : 'Drink'}<kbd>↵</kbd></button><button class="btn alt" data-a="cancel">Back</button></div>`;
+ }
+ let b = '';
+ const sh = n => S.shield ? Math.floor(n / 2) : n;
+ if (canWeapon(c)) b += `<button class="btn wpn" data-a="w">With weapon: ${dmgTxt(sh(wDmg(c)))}${kill(sh(wDmg(c)))}<kbd>W</kbd></button>`;
+ b += `<button class="btn ${sh(c.r) >= S.hp ? 'danger' : ''}" data-a="b">Bare hands: ${dmgTxt(sh(c.r))}${kill(sh(c.r))}<kbd>B</kbd></button><button class="btn alt" data-a="cancel">Back</button>`;
+ const note = S.weapon && !canWeapon(c) ? ` Your ${S.weapon.r}${SUIT.D} can only strike monsters of ${lastKill()} or less now.` : !S.weapon ? ' You have no weapon.' : '';
+ let warn = '';
+ if (canWeapon(c)){
+  const cur = lastKill(), w = `${S.weapon.r}${SUIT.D}`;
+  const stronger = [...S.deck, ...roomCards(S)].filter(m => m !== c && kind(m) === 'monster' && m.r > c.r).length;
+  if (cur === c.r) warn = `Your ${w} keeps its limit: monsters of ${c.r} or less.`;
+  else warn = `After this kill your ${w} can only strike monsters of <b>${c.r} or less</b> (now ${cur == null ? 'any monster' : `${cur} or less`}).`;
+  if (cur !== c.r && stronger) warn += ` ${stronger} monster${stronger===1?' left is':'s left are'} stronger than that.`;
+  warn = `<p class="warn">${warn}</p>`;
+ }
+ return `<p>${name(c)}.${note}</p>${d}${warn}<div class="btns">${b}</div>`;
+}
+function drawCount(){
+ const d = S.deck, mon = d.filter(c => kind(c) === 'monster'), wp = d.filter(c => kind(c) === 'weapon'), po = d.filter(c => kind(c) === 'potion'), sp = d.filter(c => kind(c) === 'spell');
+ const big = mon.filter(c => c.r >= 11).length, str = mon.reduce((a, c) => a + c.r, 0), heal = po.reduce((a, c) => a + c.r, 0);
+ const best = wp.length ? Math.max(...wp.map(c => c.r)) : 0;
+ const cells = [
+  [mon.length, `monster${mon.length === 1 ? '' : 's'}`, mon.length ? `${big} big (J to A) · ${str} strength in all` : 'none left'],
+  [wp.length, `weapon${wp.length === 1 ? '' : 's'}`, wp.length ? `best is ${best}` : 'none left'],
+  [po.length, `potion${po.length === 1 ? '' : 's'}`, po.length ? `${heal} healing in all` : 'none left']
+ ];
+ if (S.mode === 'spells') cells.push([sp.length, `spell${sp.length === 1 ? '' : 's'}`, sp.length ? sp.map(c => SPELLS[c.s + c.r][0]).join(', ') : 'none left']);
+ $('count').innerHTML = `<h2>Still to come <small>(not counting this room)</small></h2><div>${cells.map(([n, l, x]) => `<p><b>${n}</b> ${l}<small>${x}</small></p>`).join('')}</div>`;
+}
+function draw(){
+ $('room').innerHTML = S.room.map((c, i) => c ? cardHTML(c, `data-i="${i}" ${S.over?'disabled':''}`).replace('class="card', `class="card${i===sel?' sel':''}`) : '<div class="slot"></div>').join('');
+ $('panel').innerHTML = panel();
+ const hp = Math.max(0, S.hp);
+ $('hp').textContent = `${S.hp} / ${MAX}`;
+ $('hpBox').classList.toggle('low', S.hp <= 6);
+ $('pips').innerHTML = Array.from({length: MAX}, (_, i) => `<i class="${i < hp ? 'on' : ''}"></i>`).join('');
+ const mons = [...S.deck, ...roomCards(S)].filter(c => kind(c) === 'monster').length;
+ $('left').textContent = S.deck.length;
+ $('monLeft').textContent = `cards to draw · ${mons} monster${mons===1?'':'s'} unbeaten`;
+ $('turnN').textContent = S.deck.length ? `${S.picks} / 3` : `${S.picks} taken`;
+ $('potNote').textContent = S.potion ? 'potion used this turn' : 'potion ready';
+ $('deck').className = 'pile' + (S.deck.length ? '' : ' empty');
+ $('deck').innerHTML = `<span>${S.deck.length || 'empty'}</span>`;
+ $('disc').className = 'pile disc' + (S.disc ? '' : ' empty');
+ $('disc').innerHTML = `<span>${S.disc || 'empty'}</span>`;
+ if (S.weapon){
+  $('wz').innerHTML = cardHTML(S.weapon, 'disabled tabindex="-1"') + S.slain.map(c => cardHTML(c, 'disabled tabindex="-1"').replace('class="card', 'class="card slain')).join('');
+  const lim = lastKill();
+  $('wmeta').innerHTML = `Strength <b>${S.weapon.r}</b> · ${lim == null ? (S.slain.length ? 'sharpened, can strike any monster' : 'no kills yet, can strike any monster') : `${S.slain.length} kill${S.slain.length === 1 ? '' : 's'} (dead monsters are kept here as a tally) · can strike monsters up to <b>${lim}</b>`}`;
+ } else { $('wz').innerHTML = '<div class="none">Bare hands. Take a ♦ card to arm yourself.</div>'; $('wmeta').textContent = ''; }
+ $('avoid').disabled = !canRun();
+ drawCount();
+ $('handZone').hidden = S.mode !== 'spells';
+ $('hand').innerHTML = S.hand.length ? S.hand.map((c, j) => cardHTML(c, `data-hand="${j}" ${S.over || S.zap ? 'disabled' : ''}`).replace('class="card', `class="card${j === hsel ? ' sel' : ''}`)).join('') : '<div class="none">No spells yet. Keep up to two red face cards you find.</div>';
+ $('mClassic').setAttribute('aria-pressed', String(pref !== 'spells'));
+ $('mSpells').setAttribute('aria-pressed', String(pref === 'spells'));
+ $('mClassic').textContent = pending === 'mode-classic' ? 'Abandon this game?' : 'Classic';
+ $('mSpells').textContent = pending === 'mode-spells' ? 'Abandon this game?' : 'With spells';
+ $('undo').disabled = !hist.length;
+ const lab = (id, key, text, k) => { $(id).innerHTML = pending === key ? 'Abandon this game?' : `${text}<kbd>${k}</kbd>`; };
+ lab('newg', 'new', 'New game', 'N');
+ lab('daily', 'daily', "Today's dungeon", 'D');
+ lab('replay', 'replay', 'Replay this deal', 'P');
+ $('replay').disabled = S.seed == null;
+ const ft = S.daily && firstTry(S.daily, S.mode);
+ const md = S.mode === 'spells' ? ' with spells' : '';
+ $('mode').innerHTML = S.daily
+  ? `Daily dungeon${md}, ${S.daily === today() ? 'today' : fmtDay(S.daily)} <small>${ft && ft.id !== S.id ? `replay · your first try scored ${ft.score}` : 'first try counts'}${isFair(S.daily) ? ' · checked winnable' : ''}</small>`
+  : `Random deal${md} <small>press D for today’s dungeon</small>`;
+ $('log').innerHTML = S.log.slice(0, 5).map(t => `<li>${t}</li>`).join('');
+ drawHistory();
+ save();
+}
+const norm = s => { s.hand = s.hand || []; s.wr = s.wr || 0; s.mode = s.mode || null; for (const k of ['hurt', 'healed', 'blade', 'runs']) s[k] = s[k] || 0; return s; };
+function undo(){ if (!hist.length) return; S = norm(JSON.parse(hist.pop())); sel = -1; hsel = -1; draw(); }
+function ask(key){ pending = key; clearTimeout(pendT); pendT = setTimeout(() => { pending = null; draw(); }, 3000); draw(); }
+function startGame(o, key){
+ if (!S.over && hist.length > 0 && pending !== key) return ask(key);
+ pending = null; clearTimeout(pendT); S = fresh(o); hist = []; sel = -1; hsel = -1; draw();
+ if (key[0] === 'h') $('room').scrollIntoView({block: 'center', behavior: 'smooth'});
+}
+const newGame = () => startGame({mode: pref}, 'new');
+const dailyGame = () => { const t = today(); startGame({daily: t, seed: dailySeed(t), mode: pref}, 'daily'); };
+const replayGame = () => { if (S.seed != null) startGame({seed: S.seed, daily: S.daily, mode: S.mode}, 'replay'); };
+function setMode(m){
+ if (m === pref && m === (S.mode || null)) return;
+ const key = 'mode-' + (m || 'classic');
+ if (!S.over && hist.length > 0 && pending !== key){ pref = m; return ask(key); }
+ pref = m; try { localStorage.setItem(MKEY, m || ''); } catch(e){}
+ const o = S.daily ? {daily: S.daily, seed: S.seed, mode: m} : {mode: m};
+ pending = null; startGame(o, key);
+}
+async function clearHistory(){
+ if (pending !== 'clear') return ask('clear');
+ pending = null; const t = Date.now();
+ try { localStorage.removeItem(HKEY); localStorage.removeItem(STATS); localStorage.setItem(CKEY, String(t)); } catch(e){}
+ draw();
+ if (cloud && remote){
+  try {
+   await cloud.col.doc('cleared').set({id: 'cleared', cleared: true, t});
+   for (const g of remote) if (!g.cleared) await cloud.col.doc(g.id).delete();
+  } catch(e){}
+ }
+}
+function act(a){
+ if (a === 'new') return newGame();
+ if (a === 'replay') return replayGame();
+ if (a === 'daily') return dailyGame();
+ if (a === 'undo') return undo();
+ if (a === 'ending') return ending();
+ if (a === 'cancel'){ sel = -1; hsel = -1; return draw(); }
+ if (a === 'unzap') return cancelZap();
+ if (a === 'cast') return cast(hsel);
+ if (a === 'drop') return drop(hsel);
+ if (a === 'keep') return take(sel, 'keep');
+ if (a === 'leave') return take(sel, 'leave');
+ if (sel < 0 || !S.room[sel]) return;
+ const c = S.room[sel];
+ if (a === 'take') return take(sel, kind(c) === 'monster' ? (canWeapon(c) ? 'w' : 'b') : kind(c) === 'spell' ? (S.hand.length < HAND_MAX ? 'keep' : 'leave') : '');
+ if (kind(c) !== 'monster') return;
+ if (a === 'w' && canWeapon(c)) return take(sel, 'w');
+ if (a === 'b') return take(sel, 'b');
+}
+
+$('room').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b || S.over) return; const i = +b.dataset.i; if (S.zap) return zap(i); hsel = -1; sel = sel === i ? -1 : i; draw(); });
+$('hand').addEventListener('click', e => { const b = e.target.closest('[data-hand]'); if (!b || S.over || S.zap) return; const j = +b.dataset.hand; sel = -1; hsel = hsel === j ? -1 : j; draw(); });
+$('mClassic').addEventListener('click', () => setMode(null));
+$('mSpells').addEventListener('click', () => setMode('spells'));
+$('panel').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a); });
+$('avoid').addEventListener('click', run);
+$('undo').addEventListener('click', undo);
+$('newg').addEventListener('click', newGame);
+$('daily').addEventListener('click', dailyGame);
+$('replay').addEventListener('click', replayGame);
+$('hclear').addEventListener('click', clearHistory);
+$('hlist').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (!b) return; const g = history().find(x => x.id === b.dataset.h); if (g) startGame({seed: g.seed, daily: g.daily, mode: g.mode}, 'h' + g.id); });
+addEventListener('keydown', e => {
+ if (e.metaKey || e.altKey) return;
+ const k = e.key.toLowerCase();
+ if (e.target.tagName !== 'INPUT' && k.length === 1 && !e.ctrlKey){ typed = (typed + k).slice(-CODE.length); if (hashStr(typed) === CODE.h){ typed = ''; return cheats(); } }
+ if (scene) return sceneKey(e, k);
+ if (e.ctrlKey){ if (k === 'z'){ e.preventDefault(); undo(); } return; }
+ if (/^[1-4]$/.test(k) && S.room[+k - 1] && !S.over){ if (S.zap) zap(+k - 1); else { hsel = -1; sel = +k - 1; draw(); } }
+ else if (k === 'w') act('w');
+ else if (k === 'b') act('b');
+ else if (k === 'enter' && sel >= 0){ e.preventDefault(); act('take'); }
+ else if (k === 'escape') act('cancel');
+ else if (k === 'r') run();
+ else if (k === 'u') undo();
+ else if (k === 'n') newGame();
+ else if (k === 'd') dailyGame();
+ else if (k === 'p') replayGame();
+ else if (k === '?') howTo();
+});
+
+/* ---- the other screens: intro, how to play, the two endings ---- */
+const TUNES = {intro: [7, '51.6 53.2 54.4 53.4 51.4 46.12 47.6 49.2 51.4 54.4 53.12 0.4 54.6 56.2 58.4 54.4 56.4 51.8 47.4 46.4 50.4 53.4 56.4 54.2 53.2 50.4 46.8 58.8 54.4 49.4 56.6 54.2 53.8 51.4 56.4 59.4 58.2 56.2 54.8 58.8 51.4 54.4 59.6 58.2 56.4 59.4 58.4 56.4 58.4 53.4 50.4 53.4 51.14 0.2', '27.2 34.2 39.2 42.2 39.2 34.2 30.2 34.2 27.2 34.2 39.2 42.2 39.2 34.2 30.2 34.2 35.2 42.2 47.2 51.2 47.2 42.2 39.2 42.2 25.2 32.2 37.2 41.2 37.2 32.2 29.2 32.2 27.2 34.2 39.2 42.2 39.2 34.2 30.2 34.2 32.2 39.2 44.2 47.2 44.2 39.2 35.2 39.2 34.2 41.2 46.2 50.2 46.2 41.2 38.2 41.2 34.2 41.2 46.2 50.2 46.2 41.2 38.2 41.2 30.2 37.2 42.2 46.2 42.2 37.2 34.2 37.2 25.2 32.2 37.2 41.2 37.2 32.2 29.2 32.2 32.2 39.2 44.2 47.2 44.2 39.2 35.2 39.2 27.2 34.2 39.2 42.2 39.2 34.2 30.2 34.2 35.2 42.2 47.2 51.2 47.2 42.2 39.2 42.2 32.2 39.2 44.2 47.2 44.2 39.2 35.2 39.2 34.2 41.2 46.2 50.2 46.2 41.2 38.2 41.2 27.2 34.2 39.2 42.2 39.2 34.2 30.2 34.2', '15.4 15.2 27.2 15.4 22.4 15.4 15.2 27.2 15.4 22.4 23.4 23.2 35.2 23.4 30.4 13.4 13.2 25.2 13.4 20.4 15.4 15.2 27.2 15.4 22.4 20.4 20.2 32.2 20.4 27.4 22.4 22.2 34.2 22.4 29.4 22.4 22.2 34.2 22.4 29.4 18.4 18.2 30.2 18.4 25.4 13.4 13.2 25.2 13.4 20.4 20.4 20.2 32.2 20.4 27.4 15.4 15.2 27.2 15.4 22.4 23.4 23.2 35.2 23.4 30.4 20.4 20.2 32.2 20.4 27.4 22.4 22.2 34.2 22.4 29.4 15.4 15.2 27.2 15.4 22.4'], died: [10, '53.8 51.4 49.4 48.12 0.4 46.4 49.4 54.8 53.8 45.8 49.6 48.2 46.8 51.6 49.2 46.4 42.4 41.8 45.4 48.4 46.14 0.2', '34.4 37.4 41.4 37.4 29.4 32.4 36.4 32.4 30.4 34.4 37.4 34.4 29.4 33.4 36.4 33.4 34.4 37.4 41.4 37.4 27.4 30.4 34.4 30.4 29.4 33.4 36.4 33.4 34.4 37.4 41.4 37.4', '22.12 29.4 17.12 24.4 18.12 25.4 17.12 24.4 22.12 29.4 15.12 22.4 17.12 24.4 22.12 29.4'], won: [5, '51.4 55.2 58.2 63.8 58.2 58.2 60.4 58.8 55.4 56.2 58.2 55.4 51.4 48.4 51.2 56.2 55.4 53.4 58.4 60.2 58.2 55.4 58.4 58.2 56.2 53.4 50.4 46.4 51.4 53.2 55.2 56.4 60.4 58.4 56.2 55.2 53.4 58.4 60.4 58.2 56.2 51.4 56.4 55.8 51.2 55.2 58.2 63.2', '39.2 43.2 46.2 43.2 51.2 46.2 43.2 46.2 39.2 43.2 46.2 43.2 51.2 46.2 43.2 46.2 39.2 43.2 46.2 43.2 51.2 46.2 43.2 46.2 44.2 48.2 51.2 48.2 56.2 51.2 48.2 51.2 39.2 43.2 46.2 43.2 51.2 46.2 43.2 46.2 46.2 50.2 53.2 50.2 58.2 53.2 50.2 53.2 44.2 48.2 51.2 48.2 56.2 51.2 48.2 51.2 46.2 50.2 53.2 50.2 58.2 53.2 50.2 53.2 44.2 48.2 51.2 48.2 56.2 51.2 48.2 51.2 39.2 43.2 46.2 43.2 51.2 46.2 43.2 46.2', '15.4 22.4 27.4 22.4 15.4 22.4 27.4 22.4 15.4 22.4 27.4 22.4 20.4 27.4 32.4 27.4 15.4 22.4 27.4 22.4 22.4 29.4 34.4 29.4 20.4 27.4 32.4 27.4 22.4 29.4 34.4 29.4 20.4 27.4 32.4 27.4 15.4 22.4 27.4 22.4']}; // from tools/music.py
+/* How a deal is stacked: sum of rank x weight[monster|weapon|potion][place],
+   against tenths of random deals.  Also read by c64/tools/tables.py. */
+const RATE = {"T":[[-4,-4,-3,-3,-3,-3,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,0,1,1,1,1,2,2,2,3,3,3,4,4,5,5,5,6],[-33,-24,-16,-8,-2,3,8,12,16,19,21,23,25,26,27,27,27,27,26,25,24,23,21,20,17,15,13,10,7,4,0,-3,-7,-11,-15,-19,-24,-28,-33,-38,-43,-49,-54,-60],[33,32,31,30,29,28,27,26,25,24,23,22,21,20,19,17,16,15,13,11,10,8,6,4,2,0,-3,-5,-8,-10,-13,-16,-18,-21,-24,-28,-31,-34,-38,-41,-45,-49,-53,-57]],"q":[-859,-558,-339,-158,3,168,343,549,841]};
+const NOTES = {"near": "So close! You could smell the fresh air. One more try and it is yours.", "daily": "This very deal can be won: it has been checked. Can you find the way?", "bare": "Bare fists are brave, but a blade is wiser. Grab one early next time.", "norun": "You never ran! Slipping past a bad room is no shame. Try it next time.", "cruel": "That was a cruel deck, and you made it pay. A kinder one may come next.", "half": "More than half the beasts are gone. The rest are nervous. Go back down!", "thirst": "Potions win dungeons: drink when you are hurt, and only one a room.", "again": "Every hero falls a few times first. Rest, light the torch, try again.", "wbig": "Barely a scratch! The bards will need a much longer song.", "whair": "Won by a hair! The best stories end exactly like this.", "wcruel": "A cruel deck, and you beat it. Go down again while you are lucky!", "wday": "You walk out into the morning. The next dungeon is already waiting."};
+const WORDS = ['kind', 'kind', 'fair', 'fair', 'tricky', 'tricky', 'hard', 'hard', 'harsh', 'cruel'];
+function deckRate(seed){                  // 0 (kindest tenth) .. 9 (cruelest)
+ const h = newDeck(seed, null).reduce((a, c, i) => a + c.r * RATE.T[c.s === 'D' ? 1 : c.s === 'H' ? 2 : 0][i], 0);
+ return RATE.q.filter(q => h >= q).length;
+}
+function pickNote(o){                     // the same order as in c64/src/main.c
+ if (o.won) return NOTES[o.score >= 15 ? 'wbig' : o.hp <= 3 ? 'whair' : o.rate >= 8 ? 'wcruel' : 'wday'];
+ return NOTES[o.beat >= 22 ? 'near' : o.fair ? 'daily' : !o.blade ? 'bare' : !o.runs ? 'norun' : o.rate >= 8 ? 'cruel' : o.beat >= 13 ? 'half' : o.healed < 10 ? 'thirst' : 'again'];
+}
+/* Music: three voices, played a little ahead of time. */
+let actx = null, tune = null, sound = (() => { try { return localStorage.getItem('torchdeck.sound') !== 'off'; } catch(e){ return true; } })();
+function audio(){ if (!actx) try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} return actx; }
+function note(t, v, n, len, out){
+ const o = actx.createOscillator(), g = actx.createGain(), f = actx.createBiquadFilter();
+ o.type = ['square', 'triangle', 'sawtooth'][v]; o.frequency.value = 440 * 2 ** ((n - 46) / 12);
+ f.type = 'lowpass'; f.frequency.value = [1900, 2600, 620][v];
+ const top = [.16, .2, .26][v], hold = Math.max(.05, len - .04);
+ g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(top, t + .012);
+ g.gain.exponentialRampToValueAtTime(top * [.55, .25, .5][v], t + hold); g.gain.linearRampToValueAtTime(0, t + hold + .12);
+ if (!v && len > .5){ const l = actx.createOscillator(), lg = actx.createGain(); l.frequency.value = 5.2; lg.gain.value = o.frequency.value * .006; l.connect(lg).connect(o.frequency); l.start(t + .25); l.stop(t + hold + .13); }
+ o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + hold + .13);
+}
+function music(name){
+ if (tune){ const old = tune; tune = null; clearInterval(old.timer); try { old.out.gain.setTargetAtTime(0, actx.currentTime, .12); setTimeout(() => old.out.disconnect(), 900); } catch(e){} }
+ if (!name || !sound || !audio()) return;
+ const [speed, ...vs] = TUNES[name], out = actx.createGain(), echo = actx.createDelay(1), wet = actx.createGain();
+ out.gain.value = .6; echo.delayTime.value = speed / 50 * 3; wet.gain.value = .22;
+ out.connect(actx.destination); out.connect(echo); echo.connect(wet); wet.connect(actx.destination);
+ const me = tune = {name, out, timer: 0, v: vs.map(s => ({n: s.split(' ').map(x => x.split('.').map(Number)), i: 0, t: 0}))};
+ const step = () => {
+  if (tune !== me || actx.state !== 'running') return;
+  if (!me.go){ me.go = true; for (const v of me.v) v.t = actx.currentTime + .08; }
+  if (me.v.some(v => v.t < actx.currentTime - .3)){ const d = actx.currentTime + .05 - Math.min(...me.v.map(v => v.t)); for (const v of me.v) v.t += d; } // the page slept
+  me.v.forEach((v, k) => { while (v.t < actx.currentTime + .7){ const [n, d] = v.n[v.i], len = d * speed / 50; if (n) note(v.t, k, n, len, out); v.t += len; v.i = (v.i + 1) % v.n.length; } });
+ };
+ me.timer = setInterval(step, 150); if (actx.state === 'suspended') actx.resume().then(step).catch(() => {}); step();
+}
+document.addEventListener?.('visibilitychange', () => { if (actx) document.hidden ? actx.suspend() : tune && actx.resume(); });
+
+let scene = null, sceneT = 0, sceneBack = null, raf = 0;
+const pic = c => `art/${kind(c) === 'spell' ? 'spell-' + c.s : FILE[c.s]}-${pad(c.r)}.webp`;
+const soundLabel = () => sound ? 'Music: on' : 'Music: off';
+function openScene(kindOf, cls, html, tuneName){
+ const el = $('scene'); clearInterval(sceneT); cancelAnimationFrame(raf);
+ if (!scene) sceneBack = document.activeElement;
+ scene = kindOf; el.className = 'scene ' + cls; el.innerHTML = html; el.hidden = false; el.scrollTop = 0;
+ document.body.style.overflow = 'hidden'; el.focus({preventScroll: true}); music(tuneName);
+}
+function closeScene(){
+ clearInterval(sceneT); cancelAnimationFrame(raf); scene = null; music(null);
+ const el = $('scene'); el.hidden = true; el.innerHTML = ''; document.body.style.overflow = ''; sceneBack?.focus?.({preventScroll: true});
+}
+/* rising sparks (intro, victory) or falling ash (defeat) */
+function sparks(up, colours, n){
+ if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+ const cv = $('scene').querySelector('canvas'), x = cv.getContext('2d'); let w, h, last = 0;
+ const P = Array.from({length: n}, () => ({x: Math.random(), y: Math.random(), v: .04 + Math.random() * .1, r: 1 + Math.random() * 2.4, p: Math.random() * 6.3, c: colours[Math.random() * colours.length | 0]}));
+ const go = t => {
+  raf = requestAnimationFrame(go); const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (w !== cv.clientWidth || h !== cv.clientHeight){ w = cv.width = cv.clientWidth; h = cv.height = cv.clientHeight; }
+  x.clearRect(0, 0, w, h);
+  for (const p of P){
+   p.y += (up ? -1 : 1) * p.v * dt; p.x += Math.sin(t / 900 + p.p) * .00035;
+   if (p.y < -.02 || p.y > 1.02){ p.y = up ? 1.02 : -.02; p.x = Math.random(); }
+   x.globalAlpha = .35 + .6 * Math.abs(Math.sin(t / 260 + p.p)); x.fillStyle = p.c; x.beginPath(); x.arc(p.x * w, p.y * h, p.r, 0, 7); x.fill();
+  }
+ };
+ raf = requestAnimationFrame(go);
+}
+function introScreen(){
+ const going = !S.over && hist.length > 0;
+ const deck = []; for (const s of ['S', 'C']) for (let r = 7; r <= 14; r++) deck.push({s, r});
+ for (let i = deck.length - 1; i > 0; i--){ const j = Math.random() * (i + 1) | 0; [deck[i], deck[j]] = [deck[j], deck[i]]; }
+ const d = deck.findIndex(c => c.s === 'C' && c.r === 14); [deck[0], deck[d]] = [deck[d], deck[0]];
+ openScene('intro', 'title', `<div class="bg"></div><i class="torch" aria-hidden="true"></i><i class="torch b" aria-hidden="true"></i><canvas aria-hidden="true"></canvas><div class="in"><h2><img class="banner" src="art/banner.webp" width="1000" height="472" alt="Torch and deck"></h2><p class="who" aria-hidden="true"></p><p class="by">Based on <em>Scoundrel</em>: Zach Gage and Kurt Bieg</p><div class="btns"><button class="btn" data-s="close">${going ? 'Back to your game' : 'Enter the dungeon'}</button><button class="btn alt" data-s="how">How to play</button><button class="btn alt" data-s="sound">${soundLabel()}</button></div><p class="hint"></p></div>`, 'intro');
+ const bg = $('scene').querySelector('.bg'), who = $('scene').querySelector('.who'); let i = 0;
+ const next = () => {
+  const c = deck[i++ % deck.length], im = new Image();
+  im.alt = ''; im.onload = () => { if (scene !== 'intro') return; bg.append(im); im.offsetWidth; im.classList.add('on'); who.textContent = (info(c) || [''])[0]; const old = [...bg.children].slice(0, -1); setTimeout(() => old.forEach(o => o.remove()), 1500); };
+  im.src = pic(c); new Image().src = pic(deck[i % deck.length]);
+ };
+ next(); sceneT = setInterval(next, 4200); sparks(true, ['#ffb35c', '#ffe2a8', '#ff8a3d'], 70); hintSound();
+}
+function hintSound(){ const h = $('scene').querySelector('.hint'); if (h) h.textContent = sound && actx && actx.state !== 'running' ? 'Tap anywhere for the music' : ''; }
+function summary(){                       // what the endings report
+ const left = [...S.deck, ...roomCards(S)].filter(c => kind(c) === 'monster'), gone = [];
+ for (const s of ['S', 'C']) for (let r = 2; r <= 14; r++) if (!left.some(c => c.s === s && c.r === r)) gone.push({s, r});
+ const top = a => a.reduce((m, c) => !m || c.r > m.r ? c : m, null), dead = S.over.won ? null : S.last;
+ const beaten = dead ? gone.filter(c => c.s !== dead.s || c.r !== dead.r) : gone;
+ const o = {won: S.over.won, score: S.over.score, hp: S.hp, beat: beaten.length, best: top(beaten), waits: top(left), killer: dead, blade: S.blade, runs: S.runs, healed: S.healed, hurt: S.hurt,
+  fair: !!S.daily && isFair(S.daily), rate: S.seed == null ? -1 : deckRate(S.seed)};
+ o.note = pickNote(o); return o;
+}
+function ending(){
+ if (!S.over) return;
+ const o = summary(), fig = (c, l) => c ? `<figure><img src="${pic(c)}" alt=""><figcaption>${(info(c) || [RANK(c.r) + SUIT[c.s]])[0]}<small>${l}</small></figcaption></figure>` : `<figure><div class="no">none</div><figcaption>&nbsp;<small>${l}</small></figcaption></figure>`;
+ const cell = (b, l) => `<div><b>${b}</b><small>${l}</small></div>`;
+ const figs = o.won ? fig(S.weapon, 'your last weapon') + fig({s:'S', r:14}, 'beaten') + fig({s:'C', r:14}, 'beaten') + fig(S.last, 'the last card') : fig(o.killer, 'struck you down') + fig(S.weapon, 'your weapon') + fig(o.best, 'your best kill') + fig(o.waits, 'still waits below');
+ const deck = o.rate < 0 ? '' : `<div class="deckr"><p>This deck was <b>${WORDS[o.rate]}</b>${o.rate ? `: stacked worse than ${o.rate} in 10 random deals` : ': as gentle as they come'}.</p><div class="meter" aria-hidden="true">${Array.from({length: 10}, (_, i) => `<i class="${i <= o.rate ? 'on' : ''}"></i>`).join('')}</div><small>${o.fair ? 'Checked: this deal can be won.' : 'An estimate from where the monsters, weapons and potions lie.'}</small></div>`;
+ openScene('ending', 'end ' + (o.won ? 'won' : 'lost'), `<div class="bg"><img class="on" alt="" src="${pic(o.won ? {s:'H', r:14} : o.killer || {s:'S', r:14})}"></div><canvas aria-hidden="true"></canvas><div class="in"><div class="head"><i class="torch" aria-hidden="true"></i><h2>${o.won ? 'You won!' : 'You died'}</h2><i class="torch b" aria-hidden="true"></i></div><p class="who">${o.won ? 'The dungeon is cleared.' : o.killer ? `Struck down by the ${name(o.killer)}.` : ''}</p>
+<div class="trophies">${figs}</div>
+<div class="sum">${cell(o.score, 'score: ' + S.over.why)}${cell(o.beat + ' of 26', 'monsters beaten')}${cell(o.blade, 'of them with a weapon')}${cell(o.hurt, 'damage taken')}${cell(o.healed, 'health healed')}${cell(o.runs, o.runs === 1 ? 'room fled' : 'rooms fled')}</div>
+${deck}<p class="note">${o.note}</p>
+<div class="btns">${S.seed != null ? `<button class="btn" data-s="replay">${o.won ? 'Play this deal again' : 'Try this deal again'}</button>` : ''}<button class="btn" data-s="new">New deal</button>${S.daily === today() ? '' : '<button class="btn alt" data-s="daily">Today\'s dungeon</button>'}<button class="btn alt" data-s="undo">Undo last move</button><button class="btn alt" data-s="close">See the table</button><button class="btn alt" data-s="sound">${soundLabel()}</button></div><p class="hint"></p></div>`, o.won ? 'won' : 'died');
+ sparks(o.won, o.won ? ['#ffe2a8', '#ffd23f', '#8fc7ff', '#ffffff'] : ['#8fa3a8', '#c3ced0', '#5d7076'], o.won ? 160 : 50); hintSound();
+}
+function howTo(){
+ const back = scene === 'intro'; openScene(back ? 'how-intro' : 'how', 'how', `<div class="in">${$('howtpl').innerHTML}</div>`, null);
+ $('spelllist').innerHTML = Object.entries(SPELLS).map(([k, [n, d]]) => `<li><strong>${n}</strong> (${RANK(+k.slice(1))}${SUIT[k[0]]}): ${d}</li>`).join('');
+}
+/* Developer's door: a typed code, or five taps on the torch. */
+const CODE = {length: 9, h: 3746108918}; let typed = '', taps = 0, tapT = 0;
+function askCode(){ openScene('code', 'code', '<div class="in"><h2>Who goes there?</h2><form><p><label for="codein">Say the word:</label></p><input id="codein" autocomplete="off" autocapitalize="characters" spellcheck="false"><div class="btns"><button class="btn">Enter</button><button type="button" class="btn alt" data-s="close">Back</button></div><p class="hint"></p></form></div>', null); $('codein').focus(); }
+function cheats(){ openScene('cheats', 'code', '<div class="in"><h2>Developer</h2><p class="by">These endings are not kept in your history. Undo brings your game back.</p><div class="btns"><button class="btn" data-s="cwin">Show me winning</button><button class="btn" data-s="close">Back</button><button class="btn alt" data-s="cdie">Show me dying</button><button class="btn alt" data-s="intro">Show me the intro</button></div></div>', null); }
+function cheat(won){
+ closeScene(); if (S.over) S = fresh({mode: S.mode});
+ push(); sel = hsel = -1; S.zap = false; S.cheat = true;
+ if (won){ S.deck = []; S.room = [null, null, null, null]; S.weapon = S.weapon || {s:'D', r:9}; S.last = {s:'H', r:7}; S.hp = Math.max(S.hp, 12); S.blade = Math.max(S.blade, 17); S.hurt = Math.max(S.hurt, 48); S.healed = Math.max(S.healed, 40); }
+ else { const i = S.room.findIndex(c => c && kind(c) === 'monster'), j = S.deck.findIndex(c => kind(c) === 'monster'); S.last = i >= 0 ? S.room[i] : j >= 0 ? S.deck.splice(j, 1)[0] : {s:'S', r:14}; if (i >= 0) S.room[i] = null; S.hurt += S.hp + 3; S.hp = -3; }
+ end(won);
+}
+function sceneAct(a){
+ if (a === 'sound'){ sound = !sound; try { localStorage.setItem('torchdeck.sound', sound ? 'on' : 'off'); } catch(e){} music(scene === 'intro' ? 'intro' : S.over && S.over.won ? 'won' : 'died'); $('scene').querySelector('[data-s=sound]').textContent = soundLabel(); return hintSound(); }
+ if (a === 'how') return howTo();
+ if (a === 'intro') return introScreen();
+ if (a === 'cwin' || a === 'cdie') return cheat(a === 'cwin');
+ if (a === 'close' && scene === 'how-intro') return introScreen();
+ closeScene();
+ if (a !== 'close') act(a);
+}
+function sceneKey(e, k){
+ if (k === 'escape'){ e.preventDefault(); sceneAct('close'); }
+ else if (k === 'enter' && e.target === $('scene')){ e.preventDefault(); sceneAct(scene === 'ending' ? 'replay' : 'close'); }
+ else if (k === 'tab'){ const f = [...$('scene').querySelectorAll('button,input')], i = f.indexOf(document.activeElement); if (f.length && (e.shiftKey ? i <= 0 : i === f.length - 1)){ e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } }
+}
+$('scene').addEventListener('click', e => {
+ if (tune && actx && actx.state === 'suspended') actx.resume().then(hintSound).catch(() => {});
+ const b = e.target.closest('[data-s]'); if (b) sceneAct(b.dataset.s);
+});
+$('scene').addEventListener('submit', e => { e.preventDefault(); if (hashStr($('codein').value.trim().toLowerCase()) === CODE.h) cheats(); else { $('scene').querySelector('.hint').textContent = 'The door stays shut.'; $('codein').select(); } });
+$('howto').addEventListener('click', howTo);
+$('intro').addEventListener('click', introScreen);
+$('torch').addEventListener('click', () => { clearTimeout(tapT); tapT = setTimeout(() => { taps = 0; }, 1500); if (++taps >= 5){ taps = 0; askCode(); } });
+
+function start(d){
+ let saved = d && d.S ? d : null;
+ if (!saved) try { saved = JSON.parse(localStorage.getItem(KEY)); } catch(e){}
+ if (saved && saved.S && Array.isArray(saved.S.room)){ S = norm(saved.S); hist = saved.hist || []; } else S = fresh({mode: pref});
+ draw();
+ connect();
+ if (!(d && d.S)) introScreen();
+}
+window.claude?.hot?.snapshot(() => ({S, hist: hist.slice(-20)}));
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

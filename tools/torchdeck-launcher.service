@@ -1,0 +1,22 @@
+[Unit]
+# Torch and deck as a plain web app (Elder dragon home-screen icon),
+# with history sync between devices (see ~/Projects/Scoundrel).
+#
+#   cp tools/torchdeck-launcher.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now torchdeck-launcher
+#
+# No accounts or passwords: keep it on a private network.
+Description=Torch and deck web app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/Projects/Scoundrel/tools/server.py --host 127.0.0.1 --port 18630
+MemoryMax=96M
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
