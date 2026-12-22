@@ -70,7 +70,7 @@ R run, U undo, V big picture, M menu, left arrow = back.
 - tools/convart.py + pack.py: the paintings, 16 colours
   (`make art PY=...` with pillow and numpy).
 - Memory: font $0400, menu lines $0738, program
-  $0801-$BFF1 (limit $BFFF), screen $C000, undo $C400,
+  $0801-$BFB3 (limit $BFFF), screen $C000, undo $C400,
   scores $CC00, C stack below $D000, torch sprites
   $D000-$D37F, letters and texts to $DFDD under the I/O
   (limit $DFFF), bitmap $E000. The file carries $D000-$DFFF at

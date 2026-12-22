@@ -130,7 +130,7 @@ _hwinit:
         sta $DD00
         lda #$08
         sta $D018
-        lda #$3B
+        lda #$2B                ; screen off until wipe has cleared it
         sta $D011
         lda #$08
         sta $D016

@@ -59,7 +59,7 @@ typedef struct {
 
 u8 cart;                                  /* started from the Magic Desk cartridge */
 u8 cur, reu, dev, saved, inplay, recorded, fake;
-u8 shown[4], shownsel;
+u8 shown[4];
 static u8 uhead, ucount, umax;
 static u8 gy, gm, gd;                     /* date of the running daily */
 static u16 noise;
@@ -269,6 +269,10 @@ static void small(u8 c)
   }
   stamp(RANK(c) - 2, 4, m); stamp(13 + SUIT(c), 13, m);
 }
+static void flat(u8 y, u8 n)              /* n rows; the same blue in either mode */
+{
+  memset(SCREEN + y * 40, bg << 4 | bg, n * 40); memset(BITMAP + y * 320, 0x55, n * 320);
+}
 static void band(u8 i, u8 c)              /* picture i of the card band */
 {
   u8 y, x = i * 10, n = 0; u8 *b, *s, *k; const u8 *p = buf;
@@ -280,10 +284,6 @@ static void band(u8 i, u8 c)              /* picture i of the card band */
       memcpy(b, p, 8); p += 8; b += 320;
       *s = buf[648 + n]; s += 40; *k = buf[729 + n]; k += 40;
     }
-  }
-  if (!shownsel) {                        /* the gap to the right */
-    b = BITMAP + 960 + x * 8; s = SCREEN + 120 + x;
-    for (y = 0; y < 9; ++y) { memset(b, 0x55, 8); b += 320; *s = bg << 4; s += 40; }
   }
 }
 static void caption(u8 i, u8 c, u8 sel)   /* the name below; black on yellow = chosen */
@@ -304,13 +304,22 @@ static void caption(u8 i, u8 c, u8 sel)   /* the name below; black on yellow = c
 static void drawband(const u8 *c, u8 sel)
 {
   u8 i;
+  if (shown[0] == 0xFE) flat(3, 9);
+  split = 1;
   for (i = 0; i < 4; ++i) {
     if (shown[i] != c[i]) { band(i, c[i]); shown[i] = c[i]; }
     caption(i, c[i], sel == i);
   }
-  shownsel = 1;                           /* the gaps are black now */
 }
-static void wipe(void) { flame = glow = split = 0; P(0xD015) = 0; cls(); memset(shown, 0xFE, 4); shownsel = 0; }
+/* Pictures and text need different screen modes (split).  So that nobody
+   sees one in the mode of the other: change over with the screen off, all
+   of it border, and begin a picture area as one flat colour. */
+static void wipe(void)
+{
+  P(0xD011) = 0x2B; frames(2);            /* off from the next frame on */
+  flame = glow = split = 0; P(0xD015) = 0; cls(); memset(shown, 0xFE, 4);
+  P(0xD011) = 0x3B;
+}
 static void fresh(void) { play(M_NONE); wipe(); }
 
 /* pictures in the cartridge or the REU: where card c lies, and a piece of it */
@@ -342,7 +351,7 @@ static void look(u8 c)                    /* the big picture */
     ok = 1;
   }
   fresh();
-  memset(BITMAP, 0x55, 21 * 320); memset(SCREEN, bg << 4, 840); split = 2;
+  flat(0, 21); split = 2;
   for (y = 0; y < 63; ++y) {              /* 21 rows of dots, of screen, of colours */
     u8 n = y < 21 ? 168 : 21; u16 o = y < 21 ? y * 168 : 3087 + y * 21;
     b = y < 21 ? BITMAP + 72 + (u16)y * 320 : (y < 42 ? SCREEN + 9 - 840 : COLOR + 9 - 1680) + (u16)y * 40;
@@ -466,6 +475,13 @@ static void status(void)
 static u8 curcard(void) { return cur < 4 ? S.room[cur] : cur < 6 ? S.hand[cur - 4] : NONE; }
 
 static void title(u8 c) { at(0, 19, I_HOT); pr(names[c]); pr(", "); prcard(c); prkind(c); pad(); }
+static void button(u8 n, u8 on, const char *s, const char *no)   /* its key in yellow */
+{
+  u8 k = cur == n ? I_SEL : on ? I_TEXT : I_DIM;
+  ink = k;
+  if (on) { putch(' '); if (k != I_SEL) ink = I_HOT; putch(*s++); ink = k; } else s = no;
+  pr(s); ink = I_TEXT; putch(' ');
+}
 static void info(void)
 {
   u8 c = curcard(), i, k;
@@ -488,14 +504,11 @@ static void info(void)
     at(0, 22, I_HOT); pr("Ahead:"); for (i = 0; i < 4 && i < S.ndeck; ++i) { putch(' '); prcard(S.deck[i]); } pad();
   }
   at(0, 24, I_TEXT);
-  ink = cur == 6 ? I_SEL : canrun() ? I_TEXT : I_DIM; pr(canrun() ? " Run away " : " (no run) ");
-  ink = I_TEXT; putch(' '); ink = cur == 7 ? I_SEL : I_TEXT; pr(ucount ? " Undo " : " (undo) ");
-  ink = I_TEXT; putch(' '); ink = cur == 8 ? I_SEL : I_TEXT; pr(" Menu ");
+  button(6, canrun(), "Run away ", " (no run) "); button(7, ucount, "Undo ", " (undo) "); button(8, 1, "Menu ", 0);
   ink = I_DIM; pad();
 }
 static void draw(void)
 {
-  split = 1;
   drawband(S.room, cur < 4 ? cur : NONE);
   status(); info(); message();
 }
@@ -615,7 +628,7 @@ static void howto(void)
   for (;;) {
     fresh();
     at(0, 0, I_HOT); pr(p == 3 ? "CREDITS" : "HOW TO PLAY"); pr("  "); prn(p + 1); pr("/4"); pad();
-    if (!p) { split = 1; drawband(cards, NONE); }
+    if (!p) drawband(cards, NONE);
     if (p == 3) big(2, 0, "SCOUNDREL");
     t = hot(pages[p]); y = t[0];
     for (k = 0; ; ++k) {
@@ -664,7 +677,7 @@ static void stage(u8 tune, const char *t)
   static const u8 own[] = {1, 12, 12, 9};
   u8 i, j, dead = tune == M_DIED;
   fresh();
-  memset(BITMAP, 0x55, 21 * 320); memset(SCREEN, bg << 4, 840); split = 2;
+  flat(0, 21); split = 2;
   for (i = 0; i < 8; ++i) {
     j = i & 3;
     P(0xD000 + i * 2) = i < 4 ? 36 : 20; P(0xD001 + i * 2) = 46 + j * 42;
@@ -772,7 +785,7 @@ static void record(void)
   if (r.score > sv.best) sv.best = r.score;
   memmove(sv.hist + 1, sv.hist, (NHIST - 1) * sizeof(Rec)); sv.hist[0] = r;
   if (sv.nhist < NHIST) ++sv.nhist;
-  line(24, I_DIM, "Writing the score...");
+  line(12, I_DIM, "Writing the score...");
   savescores();
 }
 static void start(u32 seed, u8 spells, u8 daily)
@@ -833,12 +846,11 @@ static void mainmenu(void)
 {
   u8 r = 0, sp; u32 seed;
   for (;;) {
-    split = 1;
     if (!inplay) { line(0, I_HOT, "TORCH AND DECK"); clearrows(1, 2); }
     sampled = NONE;
     clearrows(14, 24);
     at(0, 24, I_DIM);
-    pr(cart ? "Cartridge: big card pictures ready" : !reu ? "No REU: everything but the big pictures" : signed_() ? "REU: big card pictures ready" : "REU found"); pad();
+    if (!cart) pr(!reu ? "No REU: everything but the big pictures" : signed_() ? "REU: big card pictures ready" : "REU found"); pad();
     r = choose(mainit, inplay ? 9 : 7, 15, inplay ? 8 : 0);
     if (r == 255) { if (inplay) return; r = 0; continue; }
     if (r == 254) { cheat(); if (S.over) return; continue; }
@@ -880,7 +892,7 @@ static void ending(void)
   t = won ? "YOU WON!" : "YOU DIED";
   stage(won ? M_WON : M_DIED, t);         /* first the picture: the phoenix, or the killer */
   if (!reveal(won ? RISE : S.last)) { centre(24, I_DIM, "RETURN or fire"); key(); }
-  wipe(); split = 1;
+  wipe();
   drawband(pics, NONE);
   big(0, won ? 16 : 8, t);
   line(14, I_DIM, won ? " Weapon    Beaten    Beaten   Last card" : " Killer    Weapon   Best kill  Waiting");
@@ -905,6 +917,7 @@ static void gameover(void)
 {
   static const char *const it[] = {"Try this deal again", "New deal, same rules", "Undo the last move", "Main menu"};
   u8 r;
+  wipe();                                 /* the disk holds up the split: plain text while it writes */
   if (!fake) record();
   ending();
   do r = choose(it, 4, 21, 0); while (r > 4);
@@ -945,7 +958,7 @@ void main(void)
   dev = P(0xBA); if (dev < 8 || dev > 30) dev = 8;
   if (!memcmp((u8 *)0x02A7, cartsig, 4)) { cart = 1; P(0x02A7) = 0; }
   bg = BLUE; fontcopy();
-  split = 0; cls(); hwinit(); fresh();
+  hwinit(); fresh();
   line(0, I_HOT, "TORCH AND DECK"); line(2, I_DIM, "Lighting the torch...");
   reu = findreu(); umax = reu ? NUNDOREU : NUNDORAM;
   if (reu && !cart && !signed_()) {

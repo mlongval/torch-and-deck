@@ -147,6 +147,7 @@ def lookok(c):
     seen = []
     for sel in range(4):
         d = c.ram(0xC000, 0xC3E7); m.cmd('bank io'); edge = m.mem(0xD020, 0xD020)[0] & 15; m.cmd('bank cpu')
+        if not sel: row = c.text(24)[24]; keys = [row[x] for x in range(40) if d[960 + x] >> 4 == 7]; check('shortcut letters in yellow', keys == ['R', 'M'], str(keys))
         yellow = {(q // 40, q % 40 // 10) for q in range(14 * 40) if d[q] == 7}
         gaps = all(d[y * 40 + x] >> 4 == 6 for y in range(3, 12) for x in (9, 19, 29, 39))
         seen.append((edge == 6 and gaps and bool(yellow) and all(y in (12, 13) and x == sel for y, x in yellow), sorted(yellow)))
@@ -166,6 +167,29 @@ def menuok(c):
     base = ['monster', 'weapon', 'potion']; ks = [[kind(k) for k in h] for h in got]
     check('menu: new cards for each game, a spell with spells', all(k[:3] == base and k[3] == ('spell' if i & 1 else 'monster') for i, k in enumerate(ks[:4])) and all(a != b for a, b in zip(got[:3], got[1:4])) and got[4] == got[3], str(got))
     for i in range(4): c.key(0x91)
+def changesok(c, what, keys, disk=False):
+    """no picture is ever seen in the wrong mode: into text mode with the screen
+    off, into picture mode over one flat colour; no disk while pictures show"""
+    m = c.m; m.delete(c.b); w = m.brk(L['_split'], 'store'); o = m.brk(0xFFC0) if disk else None; bad = []; n = opened = 0
+    was = c.byte('_split')
+    for k in keys:
+        m.cmd('> 0277 %02x' % (ord(k.upper()) if isinstance(k, str) else k)); m.cmd('> 00c6 01')
+        end = m.brk(L['_joy'])
+        while 1:
+            out = m.go(60); now = c.byte('_split'); m.cmd('bank io'); on = m.mem(0xD011, 0xD011)[0] & 16; m.cmd('bank cpu')
+            pc = int(m.cmd('r').split('.;')[1][:4], 16)
+            if pc == 0xFFC0: opened += 1; bad += ['disk while split %d' % now] * (now != 0); continue
+            if pc == L['_joy'] and not m.mem(0xC6, 0xC6)[0]: break
+            if pc == L['_joy'] or now == was: continue
+            n += 1
+            if now:
+                rows = range(3, 12) if now == 1 else range(21); s = c.ram(0xC000, 0xC3E7); b = c.ram(0xE000, 0xFF3F)
+                if on and not all(s[y * 40:y * 40 + 40] == bytes([c.byte('_bg') * 17]) * 40 and b[y * 320:y * 320 + 320] == b'\x55' * 320 for y in rows): bad.append('%d>%d over a picture' % (was, now))
+            elif on: bad.append('%d>0 in sight' % was)
+            was = now
+        m.delete(end)
+    m.delete(w); o and m.delete(o); c.b = m.brk(L['_joy']); m.go(60)
+    check('no picture in the wrong mode: ' + what, n > 0 and not bad and (opened > 0 or not disk), '%d changes, %d files opened %s' % (n, opened, bad))
 def tuneok(c, name, n):
     """the lead's notes, their pitch and time, against tools/music.py"""
     sys.path.insert(0, TOP + '/../tools'); import music
@@ -215,6 +239,7 @@ def t_intro():
         introok(c); tuneok(c, 'intro', 14); c.skip(); check('a key leads to the menu, silent', c.text()[0] == 'TORCH AND DECK' and c.byte('_music') == 0)
         c.key('7'); check('the menu shows it again', c.byte('_music') == 1); c.skip()
         menuok(c); c.key('2'); lookok(c)
+        changesok(c, 'menu, how to play', ['m', '5', 0x0D, 0x0D, 0x0D, 0x0D])
     finally: c.close()
 def t_cheat():
     c = C64(['+reu', '+drive8truedrive'])
@@ -260,7 +285,9 @@ def t_noreu():
         while not c.state()['over'] and n < 60:
             n += 1; s = c.state(); i = next(i for i in range(4) if s['room'][i] != 255); c.key(str(i + 1))
             if not any('Look closer' in l for l in c.text()): c.key(0x0D)
-            c.key('2' if s['room'][i] < 26 and 'Bare' in c.text()[22] else '1')
+            k = '2' if s['room'][i] < 26 and 'Bare' in c.text()[22] else '1'
+            if 'KILLS YOU' in ' '.join(c.text()[21:24]): changesok(c, 'dying, score saved', [k], True)
+            else: c.key(k)
         c.skip(); t = c.text(); c.show('over'); deathok(c, t)
         score = c.state()['score']; c.key('4'); c.key('6'); t = c.text(); c.show('scores')
         check('scores page: one game, right score', t[2].startswith('Games 1') and t[6].endswith(str(score)), t[6]); check('scores written to the disk', t[23].startswith('Kept'), t[23])
@@ -306,11 +333,11 @@ def t_cart(more=(), name='no REU'):
     c = C64(['-cartcrt', TOP + '/dist/torchdeck.crt', '+drive8truedrive', *(more or ['+reu'])], cart=True)
     try:
         check('cartridge starts by itself, program copied whole (%s)' % name, c.same)
-        t = c.text(); check('menu line says cartridge', t[24].startswith('Cartridge') and t[0] == 'TORCH AND DECK', t[24])
+        t = c.text(); check('menu: no line about the cartridge', c.text(24)[24].strip() == '', c.text(24)[24])
         c.key('2'); s = c.state()
         for i in range(4):
             if i: c.key(str(i + 1))
-            c.key('v'); check('big picture of card %d byte for byte' % s['room'][i], bigok(c, s['room'][i])); c.key(0x0D)
+            changesok(c, 'big picture and back', ['v', 0x0D]); c.key('v'); check('big picture of card %d byte for byte' % s['room'][i], bigok(c, s['room'][i])); c.key(0x0D)
         for card in (0, 25, 51):
             c.m.cmd('> %04x %02x' % (L['_S'] + 56, card)); c.key('v'); check('big picture of card %d byte for byte' % card, bigok(c, card)); c.key(0x0D)
         s = c.state(); check('table is right afterwards', bandok(c, s['room']) and c.text()[0].startswith('Random deal with spells'))
